@@ -161,6 +161,16 @@ button:disabled { opacity: .45; cursor: default; }
 .einst .haken input { margin-right: 8px; accent-color: var(--rechts); }
 .einst .haken small { display: block; margin-left: 26px; }
 .hilfe { font-size: 13px; color: #c7cfe6; line-height: 1.9; }
+.mikrocheck { background: var(--grund); border: 1px solid var(--linie); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.mikrocheck h3 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
+.mikrocheck small { color: var(--leise); font-size: 12.5px; }
+.mikrocheck .zeile.links { justify-content: flex-start; margin: 0; }
+.mikrocheck ul { margin: 0; padding-left: 18px; }
+.mikrocheck .warn { color: var(--gold); }
+.mikrocheck .gut { color: var(--gut); }
+.pegel.gross { width: 160px; height: 10px; border-radius: 5px; }
+#pegelCheck { display: block; height: 100%; width: 0; background: var(--gut); transition: width .08s; }
+#pegelCheck.zuLaut { background: var(--schlecht); }
 kbd { background: var(--grund); border: 1px solid var(--linie); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font: 12px ui-monospace, Consolas, monospace; margin: 0 1px; }
 .klein-dialog { width: min(420px, calc(100% - 24px)); padding: 20px; text-align: center; }
 .klein-dialog .knoepfe { justify-content: center; margin: 14px 0 0; }

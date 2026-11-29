@@ -68,6 +68,89 @@ export function klavier(sr, noten, gesamt, { rauschen = 0.0005, raum = true, see
   return out;
 }
 
+/**
+ * Automatische Pegelregelung wie in vielen Handys: wird es leise, dreht sie
+ * bis zu +30 dB auf, bei lauten Stellen schnell zurück. Dadurch „pumpen“
+ * ausklingende Töne und Raumrauschen. Hochregeln geht mit höchstens 10 dB/s
+ * (Chromes Regelung: 3 dB/s) – schneller würde jede Aufnahme hörbar pumpen.
+ */
+export class Pegelregelung {
+  constructor(sr, { ziel = 0.1, maxDb = 30, minDb = -26, runterDbProS = 200, hochDbProS = 10 } = {}) {
+    this.sr = sr;
+    this.ziel = ziel;
+    this.maxDb = maxDb;
+    this.minDb = minDb;
+    this.runter = runterDbProS;
+    this.hoch = hochDbProS;
+    this.block = Math.round(sr * 0.01);
+    this.db = 0;
+    this.verst = 1;
+  }
+  /** ein[von..bis) → aus[von..bis), blockweise, ursächlich (nur Vergangenheit). */
+  verarbeite(ein, aus, von, bis) {
+    const B = this.block;
+    for (let a = von; a < bis; a += B) {
+      const e = Math.min(bis, a + B);
+      let q = 0;
+      for (let i = a; i < e; i++) q += ein[i] * ein[i];
+      const rms = Math.sqrt(q / Math.max(1, e - a));
+      const sollDb = Math.max(this.minDb, Math.min(this.maxDb, 20 * Math.log10(this.ziel / (rms + 1e-6))));
+      const schritt = (e - a) / this.sr;
+      this.db = sollDb < this.db ? Math.max(sollDb, this.db - this.runter * schritt) : Math.min(sollDb, this.db + this.hoch * schritt);
+      const neu = Math.pow(10, this.db / 20);
+      for (let i = a; i < e; i++) {
+        const g = this.verst + ((neu - this.verst) * (i - a)) / (e - a);
+        aus[i] = Math.max(-1, Math.min(1, ein[i] * g));
+      }
+      this.verst = neu;
+    }
+  }
+}
+
+export function mitPegelregelung(audio, sr, opt) {
+  const aus = new Float32Array(audio.length);
+  new Pegelregelung(sr, opt).verarbeite(audio, aus, 0, audio.length);
+  return aus;
+}
+
+/** Zu nah am Klavier: Das Handymikrofon übersteuert und schneidet ab. */
+export function uebersteuert(audio, faktor = 10) {
+  const aus = new Float32Array(audio.length);
+  for (let i = 0; i < audio.length; i++) aus[i] = Math.max(-1, Math.min(1, audio[i] * faktor));
+  return aus;
+}
+
+/** Sprechstimme: Silben mit gleitender Tonhöhe und Vokal-Formanten. */
+export function stimme(sr, gesamt, { seed = 11, pegel = 0.15, f0 = 140 } = {}) {
+  const n = Math.ceil(gesamt * sr);
+  const out = new Float32Array(n);
+  const rnd = zufall(seed);
+  let t = 0.3;
+  while (t < gesamt - 0.5) {
+    const dauer = 0.15 + rnd() * 0.3;
+    const start = Math.round(t * sr), laenge = Math.round(dauer * sr);
+    const fA = f0 * (0.8 + rnd() * 0.5), fE = fA * (0.85 + rnd() * 0.35);
+    const F1 = 400 + rnd() * 500, F2 = 1000 + rnd() * 1300;
+    let phase = 0;
+    for (let i = 0; i < laenge && start + i < n; i++) {
+      const p = i / laenge;
+      const f = fA + (fE - fA) * p;
+      phase += (2 * Math.PI * f) / sr;
+      const huelle = Math.sin(Math.PI * p) ** 0.6;
+      let s = 0;
+      for (let h = 1; h * f < 4000; h++) {
+        const fh = h * f;
+        const form = Math.exp(-(((fh - F1) / 150) ** 2)) + 0.6 * Math.exp(-(((fh - F2) / 250) ** 2)) + 0.08 / h;
+        s += form * Math.sin(h * phase);
+      }
+      out[start + i] += pegel * huelle * s * 0.3;
+    }
+    t += dauer + 0.05 + rnd() * 0.25;
+  }
+  for (let i = 0; i < n; i++) out[i] += 0.0005 * (rnd() * 2 - 1);
+  return out;
+}
+
 /** Lässt den Hörer wie im Browser alle `hop` Sekunden auf die letzten Abtastwerte schauen. */
 export function hoereAb(hoerer, audio, sr, { hop = 0.025 } = {}) {
   const N = hoerer.fenster;

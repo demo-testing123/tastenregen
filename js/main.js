@@ -440,8 +440,10 @@ async function mikroUmschalten() {
     $('btnMikro').classList.remove('an');
     $('btnMikro').querySelector('span').textContent = 'Mikrofon';
     $('pegelBalken').style.width = '0';
+    $('btnEinpegeln').disabled = true;
     if (!laeuft) wachHalten(false);
     if (spiel) spiel.nachsichtig = false;
+    zeigeMikroCheck();
     toast('Mikrofon aus');
     return;
   }
@@ -457,12 +459,20 @@ async function mikroUmschalten() {
     analyser.smoothingTimeConstant = 0;
     quelle.connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
+    const neu = Math.round(ctx.sampleRate * 0.025);
     const timer = setInterval(() => {
       analyser.getFloatTimeDomainData(buf);
-      const ev = hoerer.verarbeite(buf, jetztSek());
+      // Übersteuert? (nur die neuesten Werte ansehen)
+      let spitze = 0;
+      for (let i = buf.length - neu; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > spitze) spitze = a; }
+      if (spitze > 0.98) mikro.zuLaut = jetztSek();
+      const ev = mikro.hoerer.verarbeite(buf, jetztSek());
       for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
     }, 25);
-    mikro = { ctx, stream, quelle, analyser, hoerer, timer };
+    // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
+    const spur = stream.getAudioTracks()[0];
+    const geraet = spur?.getSettings ? spur.getSettings() : {};
+    mikro = { ctx, stream, quelle, analyser, hoerer, timer, geraet, name: spur?.label || '', zuLaut: -Infinity };
     // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
     stream.getAudioTracks()[0]?.addEventListener('ended', () => {
       if (mikro?.stream === stream) { mikroUmschalten(); toast('Das Mikrofon ist nicht mehr verfügbar.', 4000); }
@@ -471,11 +481,62 @@ async function mikroUmschalten() {
     $('btnMikro').classList.add('an');
     $('btnMikro').querySelector('span').textContent = 'Mikrofon an';
     if (spiel) spiel.nachsichtig = einst.nachsichtig;
-    toast('Mikrofon an – spiel einfach los. Zum Einpegeln kurz still sein.', 3500);
+    $('btnEinpegeln').disabled = false;
+    const regelt = geraet.autoGainControl === true || geraet.noiseSuppression === true;
+    toast(regelt
+      ? 'Mikrofon an. Dein Gerät regelt die Lautstärke selbst – Tastenregen gleicht das aus. Kurz still sein zum Einpegeln.'
+      : 'Mikrofon an – spiel einfach los. Zum Einpegeln kurz still sein.', regelt ? 5000 : 3500);
+    zeigeMikroCheck();
   } catch (err) {
     toast(err.name === 'NotAllowedError' ? 'Mikrofon wurde nicht erlaubt.' : 'Mikrofon geht nicht: ' + err.message, 4500);
   }
 }
+
+// Mikrofon-Check in den Einstellungen
+function zeigeMikroCheck() {
+  const info = $('mikroInfo');
+  if (!mikro) { info.textContent = 'Mikrofon ist aus. Tippe oben auf 🎤.'; return; }
+  const g = mikro.geraet;
+  const zeile = (text, art) => { const li = document.createElement('li'); li.textContent = text; if (art) li.className = art; return li; };
+  const status = (wert, an, aus) => (wert === true ? an : wert === false ? aus : null);
+  const ul = document.createElement('ul');
+  if (mikro.name) ul.append(zeile(mikro.name));
+  ul.append(zeile(`Abtastrate ${Math.round(mikro.ctx.sampleRate / 100) / 10} kHz`));
+  const agc = status(g.autoGainControl, 'Automatische Lautstärke: an (wird ausgeglichen)', 'Automatische Lautstärke: aus');
+  if (agc) ul.append(zeile(agc, g.autoGainControl ? 'warn' : 'gut'));
+  const ns = status(g.noiseSuppression, 'Rauschunterdrückung: an – kann leise Töne schlucken', 'Rauschunterdrückung: aus');
+  if (ns) ul.append(zeile(ns, g.noiseSuppression ? 'warn' : 'gut'));
+  if (g.autoGainControl === undefined && g.noiseSuppression === undefined) ul.append(zeile('Dein Browser verrät nicht, ob er den Ton bearbeitet.'));
+  if (jetztSek() - mikro.zuLaut < 3) ul.append(zeile('Zu laut – das Mikrofon übersteuert. Handy weiter weg stellen.', 'warn'));
+  info.replaceChildren(ul);
+}
+setInterval(() => {
+  if (!$('dlgEinst').open) return;
+  if (mikro) {
+    const p = Math.max(0, Math.min(1, (mikro.hoerer.pegel + 70) / 70));
+    $('pegelCheck').style.width = (p * 100).toFixed(0) + '%';
+    $('pegelCheck').classList.toggle('zuLaut', jetztSek() - mikro.zuLaut < 0.5);
+  } else {
+    $('pegelCheck').style.width = '0';
+  }
+  zeigeMikroCheck();
+}, 250);
+
+let zuLautGemeldet = -Infinity;
+setInterval(() => {
+  if (mikro && jetztSek() - mikro.zuLaut < 1 && jetztSek() - zuLautGemeldet > 30) {
+    zuLautGemeldet = jetztSek();
+    toast('Zu laut fürs Mikrofon – stell das Handy etwas weiter weg vom Klavier.', 4500);
+  }
+}, 500);
+
+$('btnEinpegeln').onclick = () => {
+  if (!mikro) return;
+  const h = new Hoerer(mikro.ctx.sampleRate);
+  h.setzeEmpfindlichkeit(einst.empf);
+  mikro.hoerer = h;
+  toast('Neu einpegeln – bitte 2 Sekunden still sein …', 2500);
+};
 
 // MIDI
 function midiNachricht(e) {

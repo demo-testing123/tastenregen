@@ -35,7 +35,9 @@ Etwa 40-mal pro Sekunde werden zwei Spektren berechnet: ein langes Fenster (~170
 
 Am Mikrofon lassen sich Oktaven kaum unterscheiden. Darum reicht dort bei Akkorden ein Treffer je Tonname, und mit „Akkorde nachsichtig“ genügt nach kurzer Zeit die Hälfte der Töne. Töne, die sich durch Obertöne erklären lassen, zählen nicht als Fehler.
 
-**Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Der Fehlerzähler ist am Mikrofon nur ungefähr. Am zuverlässigsten ist ein Digitalpiano per MIDI.
+**Handy-Mikrofone** regeln die Lautstärke oft selbst nach, auch wenn die Seite das abschalten möchte. Tastenregen misst deshalb alle Töne relativ zum Grundpegel des Spektrums. Lauter- oder Leiserdrehen ändert daran nichts. Sprechstimmen werden an der gleitenden Tonhöhe erkannt: Eine Klaviersaite hält ihre Tonhöhe auf wenige Cent genau. Der **Mikrofon-Check** in den Einstellungen zeigt, ob das Gerät den Ton bearbeitet, und warnt bei Übersteuerung. Am besten steht das Handy 0,5–1 m vom Klavier entfernt.
+
+**Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Eine Stimme mit zufällig flacher Tonhöhe kann vereinzelt als Ton durchgehen. Der Fehlerzähler ist am Mikrofon nur ungefähr und zählt nur, während man gerade spielt. Am zuverlässigsten ist ein Digitalpiano per MIDI.
 
 Die Prüfseite [`test.html`](test.html) testet Notenleser, Spiellogik und die Tonerkennung mit künstlich erzeugten Klaviertönen. Darunter ist ein simulierter Mitspieler, der Clair de Lune mit beiden Händen spielt, während das Spiel die rechte Hand abfragt. Ein echtes Klavier im Raum klingt anders als diese Simulation.
 

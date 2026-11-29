@@ -3,6 +3,7 @@
 
 export const VORLAUF = 2.0; // Sekunden Liedzeit, bevor die erste Note ankommt
 export const FRUEH = 0.6;   // so viele echte Sekunden vor der Linie zählt ein Ton schon
+const AKTIV_SEK = 4;        // Mikrofon: so lange nach dem letzten Treffer gelten falsche Töne als Fehler
 // Halbtonabstände, in denen Obertöne eines Tons andere Tasten „anregen“
 const VERWANDT = new Set([0, 7, 12, 16, 19, 22, 24, 26, 28, 31, 34, 36, -12, -19, -24, -28, -31]);
 
@@ -20,6 +21,7 @@ export class Spiel {
     this.fehlerSerie = 0;
     this.getroffen = new Set();
     this.ersterTreffer = null;
+    this.letzterTreffer = -Infinity;
     this.sperre = { bis: -Infinity, midis: new Set() };
     this.verlauf = [];
     this.wartet = false;
@@ -160,6 +162,7 @@ export class Spiel {
       if (s.t - this.zeit > FRUEH * this.tempo) return { art: 'zufrueh' };
       this.getroffen.add(midi);
       if (this.ersterTreffer === null) this.ersterTreffer = jetzt;
+      this.letzterTreffer = jetzt;
       this.fehlerSerie = 0;
       if (this.komplett(s)) {
         this.weiter(jetzt, mikro, beginn);
@@ -174,10 +177,14 @@ export class Spiel {
     // Durch Obertöne erklärbar? Dann kein Fehler und kein Anlass, die Stelle zu suchen.
     // (Der Ton bleibt im Verlauf, damit eine Suche ihn mit vergleichen kann.)
     if (mikro && this.erklaerbar(midi)) return { art: 'ignoriert' };
-    this.fehler++;
+    // Mikrofon: Als Fehler zählt nur, was beim Spielen passiert. Wartet das Spiel
+    // schon länger ohne Treffer, sind es eher Stimmen oder Geräusche im Raum.
+    // (Für das Wiederfinden der Stelle zählt der Ton trotzdem.)
+    const zaehlt = !mikro || jetzt - this.letzterTreffer < AKTIV_SEK;
+    if (zaehlt) this.fehler++;
     this.fehlerSerie++;
     const sprung = this.stelleFinden ? this.sucheStelle() : null;
-    return { art: 'falsch', sprung };
+    return { art: zaehlt || sprung ? 'falsch' : 'ignoriert', sprung };
   }
 
   weiter(jetzt, mikro, beginn = jetzt) {

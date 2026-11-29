@@ -4,7 +4,7 @@ import { leseMidi, midiZuLied } from './midi.js';
 import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
 import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
-import { klavier, klavierNote, zufall, hoereAb, vergleiche } from './testklang.js';
+import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme } from './testklang.js';
 
 const ergebnisse = [];
 const ausgabe = document.getElementById('ausgabe');
@@ -40,9 +40,10 @@ async function pruefe(name, fn) {
 // ---------- Hilfen für die Simulation mit Mikrofon ----------
 const SR = 48000;
 
-function hoerTest(noten, { sr = SR, seed = 3, rauschen = 0.0005, empf = 5, raum = true, pegel = 0.2 } = {}) {
-  const gesamt = Math.max(...noten.map((n) => n.t + n.d)) + 1.2;
-  const audio = klavier(sr, noten, gesamt, { seed, rauschen, raum, pegel });
+function hoerTest(noten, { sr = SR, seed = 3, rauschen = 0.0005, empf = 5, raum = true, pegel = 0.2, bearbeite = null, nachlauf = 1.2 } = {}) {
+  const gesamt = Math.max(...noten.map((n) => n.t + n.d)) + nachlauf;
+  let audio = klavier(sr, noten, gesamt, { seed, rauschen, raum, pegel });
+  if (bearbeite) audio = bearbeite(audio, sr);
   const h = new Hoerer(sr);
   h.setzeEmpfindlichkeit(empf);
   const ev = hoereAb(h, audio, sr);
@@ -127,13 +128,17 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
  * Spiel nach einem Versuch weiter auf denselben Schritt, spielt er ihn nochmal.
  * Gemessen wird, ob das Lied zu Ende kommt und wie oft nachgespielt werden musste.
  */
-function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400 } = {}) {
+function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400, handy = false, rauschen = 0.0005 } = {}) {
   const spiel = new Spiel(lied, modi);
   spiel.tempo = tempo;
   const h = new Hoerer(sr);
   const rnd = zufall(seed);
   const audio = new Float32Array(Math.ceil(maxSek * sr));
-  for (let i = 0; i < audio.length; i++) audio[i] = 0.0005 * (rnd() * 2 - 1);
+  for (let i = 0; i < audio.length; i++) audio[i] = rauschen * (rnd() * 2 - 1);
+  // Handy: was der Hörer bekommt, läuft vorher durch die Pegelregelung
+  const agc = handy ? new Pegelregelung(sr) : null;
+  const aufnahme = handy ? new Float32Array(audio.length) : audio;
+  let geregeltBis = 0;
   const noten = lied.noten.filter((n) => modi[n.spur] !== 'aus');
   // gleiche Taste: vor dem nächsten Anschlag loslassen
   const naechste = noten.map((n, i) => { for (let j = i + 1; j < noten.length; j++) if (noten[j].midi === n.midi) return noten[j].t; return Infinity; });
@@ -165,7 +170,8 @@ function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktio
       }
     }
     const ende = Math.round(t * sr);
-    buf.set(audio.subarray(ende - N, ende));
+    if (agc) { agc.verarbeite(audio, aufnahme, geregeltBis, ende); geregeltBis = ende; }
+    buf.set(aufnahme.subarray(ende - N, ende));
     for (const e of h.verarbeite(buf, t)) spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
     spiel.tick(hop * tempo, 'warten', t);
     if (spiel.fertig) break;
@@ -473,8 +479,8 @@ async function alle() {
     return { ok: !r.zuFrueh.length && r.nie.length <= 12, detail: simBericht(r) };
   });
 
-  const mitspieler = (titel, lied, modi, tempo, maxNochmal) => pruefe(titel, () => {
-    const r = simuliereMitspieler(lied, modi, { tempo });
+  const mitspieler = (titel, lied, modi, tempo, maxNochmal, opt = {}) => pruefe(titel, () => {
+    const r = simuliereMitspieler(lied, modi, { tempo, ...opt });
     const anteil = r.nochmal / r.spiel.schritte.length;
     return {
       ok: r.fertig && anteil <= maxNochmal,
@@ -482,6 +488,59 @@ async function alle() {
         `${runde(r.sek, 0)} s statt ${runde(r.ideal, 0)} s · Fehler gezählt: ${r.spiel.fehler}`,
     };
   });
+  // ---------- Handy: Pegelregelung, Übersteuern, Stimmen im Raum ----------
+  const agc = (a, sr) => mitPegelregelung(a, sr);
+  await pruefe('Handy (Pegelregelung): C-Dur-Tonleiter', () => {
+    const r = hoerTest(folge([60, 62, 64, 65, 67, 69, 71, 72]), { bearbeite: agc });
+    return { ok: r.verpasst.length === 0 && r.doppelt.length === 0 && r.unerklaert.length <= 1, detail: bericht(r) };
+  });
+
+  await pruefe('Handy (Pegelregelung): Akkord ausklingen lassen, danach 6 s Stille', () => {
+    const r = hoerTest([{ midi: 60, t: 1, d: 3, vel: 100 }, { midi: 64, t: 1, d: 3, vel: 100 }, { midi: 67, t: 1, d: 3, vel: 100 }], { bearbeite: agc, nachlauf: 6 });
+    return { ok: r.verpasst.length === 0 && r.doppelt.length === 0 && r.unerklaert.length === 0, detail: bericht(r) };
+  });
+
+  await pruefe('Handy (Pegelregelung): leise Töne mit lautem Raumrauschen', () => {
+    const r = hoerTest(folge([60, 64, 67, 72, 67, 64, 60], { vel: 45 }), { bearbeite: agc, rauschen: 0.004 });
+    return { ok: r.verpasst.length <= 1 && r.unerklaert.length <= 1 && r.doppelt.length === 0, detail: bericht(r) };
+  });
+
+  await pruefe('Handy zu nah am Klavier (übersteuert): Tonleiter', () => {
+    const r = hoerTest(folge([60, 62, 64, 65, 67, 69, 71, 72], { vel: 110 }), { bearbeite: (a) => uebersteuert(a, 12) });
+    return { ok: r.verpasst.length === 0 && r.doppelt.length === 0 && r.unerklaert.length <= 1, detail: bericht(r) };
+  });
+
+  const sprechTest = (titel, opt) => pruefe(titel, () => {
+    let a = stimme(SR, 12, opt);
+    if (opt.handy) a = mitPegelregelung(a, SR);
+    const h = new Hoerer(SR);
+    const ev = hoereAb(h, a, SR).filter((e) => !e.oberton && e.deutlich);
+    // Wie oft würde ein wartendes Spiel (Entchen, erste Note C4) dadurch weitergehen?
+    const s = new Spiel(entchen, ['ueben']);
+    s.tempo = 1;
+    let t = 0;
+    for (const e of hoereAb(new Hoerer(SR), a, SR)) {
+      while (t < e.t) { s.tick(0.025, 'warten', t); t += 0.025; }
+      s.eingabe(e.midi, e.t + 0.05, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+    }
+    return { ok: s.schritt <= 1, detail: `${ev.length} deutliche Töne in 12 s Sprechen · wartendes Spiel ging ${s.schritt}× weiter · ${s.fehler} Fehler gezählt` };
+  });
+  await sprechTest('Handy: jemand spricht im Raum (kein Klavier)', { handy: false });
+  await sprechTest('Handy: jemand spricht, mit Pegelregelung', { handy: true, pegel: 0.05 });
+
+  await pruefe('Handy: Spiel wartet 20 s, nur Raumgeräusch mit Pegelregelung – darf nicht weitergehen', () => {
+    const a = mitPegelregelung(klavier(SR, [], 20, { rauschen: 0.002, brumm: 0.001 }), SR);
+    const s = new Spiel(entchen, ['ueben']);
+    s.tick(VORLAUF, 'warten', 0);
+    const h = new Hoerer(SR);
+    let n = 0;
+    for (const e of hoereAb(h, a, SR)) { n++; s.eingabe(e.midi, e.t + 0.05, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t }); }
+    return { ok: s.schritt === 0 && s.fehler <= 1, detail: `${n} Anschläge erkannt · Schritt ${s.schritt} · ${s.fehler} Fehler` };
+  });
+
+  await mitspieler('Handy (Pegelregelung): Mitspieler Entchen', entchen, ['ueben'], 1, 0.05, { handy: true });
+  await mitspieler('Handy (Pegelregelung): Mitspieler Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { handy: true });
+
   await mitspieler('Mitspieler folgt dem Bildschirm: Entchen', entchen, ['ueben'], 1, 0.05);
   await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15);
   await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 15–26, rechte Hand (60 %)', ausschnitt(15, 26), ['ueben', 'zeigen'], 0.6, 0.25);

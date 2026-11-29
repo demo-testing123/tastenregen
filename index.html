@@ -108,9 +108,18 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
 <dialog id="dlgEinst" class="dialog">
   <form method="dialog" class="dialog-kopf"><h2>Einstellungen</h2><button class="schliessen" aria-label="Schließen">✕</button></form>
   <div class="einst">
+    <section class="mikrocheck" aria-labelledby="mikroTitel">
+      <h3 id="mikroTitel">🎤 Mikrofon-Check</h3>
+      <div id="mikroInfo" class="klein">Mikrofon ist aus. Tippe oben auf 🎤.</div>
+      <div class="zeile links">
+        <span class="pegel gross" title="Mikrofonpegel"><span id="pegelCheck"></span></span>
+        <button id="btnEinpegeln" type="button" disabled>Neu einpegeln</button>
+      </div>
+      <small>Tipps: Handy 0,5–1 m vom Klavier entfernt hinstellen, nicht auf den Deckel legen. Beim Einpegeln 2 Sekunden still sein.</small>
+    </section>
     <label>Empfindlichkeit Mikrofon
       <span class="zeile"><input type="range" id="empf" min="1" max="10" step="1" value="5"><output id="empfWert">5</output></span>
-      <small>Höher, wenn leise Töne nicht erkannt werden. Niedriger, wenn Geräusche als Töne zählen.</small>
+      <small>Höher, wenn leise Töne nicht erkannt werden. Niedriger, wenn Geräusche oder Stimmen als Töne zählen.</small>
     </label>
     <label>Notennamen
       <select id="namen">

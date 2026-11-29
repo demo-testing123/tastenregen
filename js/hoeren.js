@@ -10,6 +10,14 @@
 // Ein Anschlag zählt, wenn kurz danach die Taste im langen Fenster deutlich
 // über dem Grundrauschen liegt und ihr Grundton oder erster Oberton als
 // echter Ton (schmale Spitze, kein Rauschen) zu hören ist.
+//
+// Fürs Handy:
+//   • Alle Stärken gelten relativ zum Rauschen zwischen den Tönen – eine
+//     automatische Pegelregelung verschiebt beides gleich.
+//   • Nach 100 ms Haltezeit muss die Tonhöhe noch stehen (Klaviersaite: wenige
+//     Cent; Sprechstimme: gleitet) – so lösen Stimmen im Raum nichts aus.
+//   • Ein schon klingender Ton gilt nur mit Hammergeräusch als neu angeschlagen,
+//     sonst wäre es Schwebung zusammenfallender Obertöne im Akkord.
 
 export const TIEFSTE = 21;
 export const HOECHSTE = 108;
@@ -22,7 +30,8 @@ const RUECK = 0.085;    // Anstieg gegenüber dem Minimum der letzten 85 ms
 const GEIST_OBEN = [7, 12, 16, 19, 22, 24, 26, 28, 31, 34, 36, 38, 40, 42, 43];
 // … und Tasten darunter, zu deren Obertönen der gespielte Ton gehört.
 const GEIST_UNTEN = [-12, -19, -24, -28, -31];
-const HALTEN = 0.05; // so lange warten, bis klar ist, welcher Ton der echte ist
+const HALTEN = 0.1; // so lange warten, bis klar ist, welcher Ton der echte ist (und ob die Tonhöhe steht)
+const GLEITEN_MAX = 8; // Cent: so wenig darf sich die Tonhöhe in der Haltezeit ändern (Klavier: unter 8, Stimme: meist mehr)
 
 /** Komplexe FFT (Radix 2, vorwärts) auf den eigenen Feldern re/im. */
 export class FFT {
@@ -129,6 +138,38 @@ function spitze(mag, lo, hi) {
   return s;
 }
 
+/** Genaue Frequenz (in Bins) der stärksten Spitze in lo..hi – Parabel durch die Logarithmen. */
+function feinBin(mag, lo, hi) {
+  let k = lo;
+  for (let i = lo + 1; i <= hi; i++) if (mag[i] > mag[k]) k = i;
+  if (k < 1 || k >= mag.length - 1) return k;
+  const a = Math.log(mag[k - 1] + 1e-12), b = Math.log(mag[k] + 1e-12), c = Math.log(mag[k + 1] + 1e-12);
+  const nenner = a - 2 * b + c;
+  const d = nenner < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / nenner)) : 0;
+  return k + d;
+}
+
+/**
+ * Grundpegel des Spektrums: das 20-%-Quantil der Pegel (in dB). Das ist das
+ * Rauschen zwischen den Tönen – laut angeschlagene Töne verschieben es kaum,
+ * eine automatische Pegelregelung verschiebt es genau so wie die Töne.
+ */
+const HIST = new Uint16Array(400); // 0,5-dB-Schritte von −180 bis +20 dB
+function grundpegel(mag, lo, hi) {
+  HIST.fill(0);
+  let n = 0;
+  for (let k = lo; k < hi; k += 2) {
+    const d = 20 * Math.log10(mag[k] + 1e-9);
+    const i = Math.max(0, Math.min(399, Math.round((d + 180) * 2)));
+    HIST[i]++;
+    n++;
+  }
+  const ziel = n * 0.2;
+  let summe = 0;
+  for (let i = 0; i < 400; i++) { summe += HIST[i]; if (summe >= ziel) return i / 2 - 180; }
+  return 20;
+}
+
 function umgebung(mag, lo, hi) {
   // knapp außerhalb der Hauptkeule (4 Bins Abstand), je 2 Bins links und rechts.
   // Die ruhigere Seite zählt: Rauschen füllt beide Seiten, ein Nachbarton nur eine.
@@ -155,6 +196,9 @@ export class Hoerer {
     const dfL = sampleRate / (this.fenster * 2);
     const dfK = sampleRate / (this.kurz * 2);
     const fMax = Math.min(6000, sampleRate / 2 - 200);
+    // Band für den Grundpegel (80 Hz bis 5 kHz)
+    this.bandL = [Math.round(80 / dfL), Math.round(5000 / dfL)];
+    this.bandK = [Math.round(80 / dfK), Math.round(5000 / dfK)];
 
     this.tasten = [];
     for (let m = TIEFSTE; m <= HOECHSTE; m++) {
@@ -168,8 +212,11 @@ export class Hoerer {
         const mitte = Math.round(f / dfL);
         const lo = Math.min(mitte - 1, Math.max(1, Math.floor((f * (1 - 0.012)) / dfL)));
         const hi = Math.max(mitte + 1, Math.ceil((f * (1 + 0.012 + 0.0012 * h)) / dfL));
-        lang.push({ lo, hi, w: 1 / (1 + 0.25 * (h - 1)) });
+        lang.push({ lo, hi, w: 1 / (1 + 0.25 * (h - 1)), f });
       }
+      // Für die Tonhöhen-Prüfung: Teiltöne ab 180 Hz, darunter ist die Messung zu grob
+      let fein = lang.map((t, j) => j).filter((j) => lang[j].f >= 180).slice(0, 4);
+      if (!fein.length) fein = lang.map((t, j) => j).slice(-4);
       // kurzes Fenster: nur Teiltöne, die sich dort von den Nachbartasten trennen lassen
       const kurz = [];
       let hStart = Math.max(1, Math.ceil(560 / f0));
@@ -181,7 +228,7 @@ export class Hoerer {
         const breite = Math.max(1, Math.round((f * 0.006) / dfK));
         kurz.push({ lo: Math.max(1, mitte - breite), hi: mitte + breite, w: 1 / (1 + 0.15 * (h - hStart)), ungerade: h % 2 === 1 });
       }
-      this.tasten.push({ m, f0, lang, kurz });
+      this.tasten.push({ m, f0, lang, kurz, fein });
     }
 
     const feld = (wert) => new Float32Array(128).fill(wert);
@@ -193,10 +240,12 @@ export class Hoerer {
     this.kurzBoden = feld(NaN);
     this.ueber = new Uint8Array(128);
     this.tonal = new Uint8Array(128);
+    this.grundIdx = new Uint8Array(128);
     this.klang = new Uint8Array(128);
     this.wieder = new Uint8Array(128);
     this.kandidat = new Float64Array(128).fill(-1e9);
     this.kandRef = new Float32Array(128);
+    this.kandHammer = new Float32Array(128);
     this.anschlag = new Float64Array(128).fill(-1e9);
     this.teil = new Float32Array(128 * MAXH).fill(-180);
     this.verlaufT = new Float64Array(VERLAUF).fill(-1e9);
@@ -204,6 +253,16 @@ export class Hoerer {
     this.verlaufTeil = Array.from({ length: VERLAUF }, () => new Float32Array(128 * MAXH).fill(-180));
     this.verlaufPos = 0;
     this.minTeil = new Float32Array(MAXH);
+    this.halten = HALTEN;
+    this.gleitenMax = GLEITEN_MAX;
+    this.grundpegel = null;
+    this.gpVerlauf = [];
+    this.gpSek = 0.3;
+    this.letztesRohK = null;
+    this.hammerZeit = -1e9;
+    this.hammerSprung = 2; // dB von einer Messung zur nächsten
+    this.hammerWert = 0;
+    this.normieren = true;
     this.letzteZeit = null;
     this.startZeit = null;
     this.pegel = -120;
@@ -254,33 +313,51 @@ export class Hoerer {
     this.fftLang.betrag(samples, this.fenster, this.wLang, this.magLang);
     this.fftKurz.betrag(samples, this.kurz, this.wKurz, this.magKurz);
     const mL = this.magLang, mK = this.magKurz;
+    // Alle Stärken relativ zum Grundpegel des Spektrums: Dreht die automatische
+    // Pegelregelung eines Handys alles lauter, ändert sich daran nichts.
+    // Minimum der letzten halben Sekunde: Das Hammergeräusch eines Anschlags hebt
+    // den Rauschpegel kurz an – das darf den Anstieg des Tons nicht auffressen.
+    const rohK = grundpegel(mK, this.bandK[0], this.bandK[1]);
+    this.gpVerlauf.push({ t: zeit, l: grundpegel(mL, this.bandL[0], this.bandL[1]), k: rohK });
+    while (this.gpVerlauf.length > 1 && zeit - this.gpVerlauf[0].t > this.gpSek) this.gpVerlauf.shift();
+    let gL = Infinity, gK = Infinity;
+    for (const g of this.gpVerlauf) { if (g.l < gL) gL = g.l; if (g.k < gK) gK = g.k; }
+    this.grundpegel = [gL, gK];
+    // Anschlagsgeräusch: Der Hammer hebt das Rauschen zwischen den Tönen sprunghaft
+    // an (mehrere dB von einer Messung zur nächsten). Eine Schwebung zweier Saiten
+    // oder eine Pegelregelung (wenige dB pro Sekunde) tut das nicht.
+    const sprung = this.letztesRohK === null ? 0 : rohK - this.letztesRohK;
+    if (sprung >= this.hammerSprung) { this.hammerZeit = zeit; this.hammerWert = sprung; }
+    this.letztesRohK = rohK;
+    if (!this.normieren) { gL = 0; gK = 0; }
 
     let maxS = -180;
     for (const taste of this.tasten) {
       const m = taste.m;
-      let summe = 0, g = 0, ton = 0;
+      let summe = 0, g = 0, ton = 0, gIdx = 0;
       for (let h = 0; h < taste.lang.length; h++) {
         const t = taste.lang[h];
         const p = spitze(mL, t.lo, t.hi);
         summe += t.w * p;
         if (h < 2) {
-          if (p > g) g = p;
+          if (p > g) { g = p; gIdx = h; }
           // echter Ton = schmale Spitze (kein Rauschen, kein Hammergeräusch)
           if (p > 3.2 * umgebung(mL, t.lo, t.hi) && p > ton) ton = p;
         }
       }
       this.tonal[m] = ton > 0 && ton >= 0.5 * g ? 1 : 0;
+      this.grundIdx[m] = gIdx;
       let kurz = 0;
       for (let j = 0; j < taste.kurz.length; j++) {
         const t = taste.kurz[j];
         const p = spitze(mK, t.lo, t.hi);
         kurz += t.w * p;
-        this.teil[m * MAXH + j] = db(p);
+        this.teil[m * MAXH + j] = db(p) - gK;
       }
-      const s = db(summe);
+      const s = db(summe) - gL;
       this.staerke[m] = s;
-      this.grund[m] = db(g);
-      this.kurzS[m] = db(kurz);
+      this.grund[m] = db(g) - gL;
+      this.kurzS[m] = db(kurz) - gK;
       if (s > maxS) maxS = s;
     }
     this.maxStaerke = maxS;
@@ -331,13 +408,17 @@ export class Hoerer {
         // hebt nur die geraden an.
         if (this.klang[m]) breit = Math.min(breit, summeU ? steigendU / summeU : 0);
       }
-      if (anstieg >= this.schwelleAnstieg && breit >= 0.34 && k - this.kurzBoden[m] >= this.schwelleBoden) {
+      // Klingt die Taste schon, muss ein Anschlagsgeräusch dabei sein – sonst ist
+      // der „Anstieg“ nur Schwebung zusammenfallender Obertöne im Akkord.
+      const geraeuschOk = !this.klang[m] || zeit - this.hammerZeit <= 0.1;
+      if (anstieg >= this.schwelleAnstieg && breit >= 0.34 && k - this.kurzBoden[m] >= this.schwelleBoden && geraeuschOk) {
         if (!this.ueber[m] && zeit - this.anschlag[m] > 0.12) {
           this.kandidat[m] = zeit;
           // Pegel vor dem Anschlag (linear) – daraus wird später der Energiezuwachs
           this.kandRef[m] = Math.pow(10, minK / 20);
           // klang die Taste schon vorher? Dann ist es ein erneuter Anschlag
           this.wieder[m] = this.klang[m];
+          this.kandHammer[m] = zeit - this.hammerZeit <= 0.1 ? this.hammerWert : 0;
         }
         this.ueber[m] = 1;
       } else if (anstieg < this.schwelleAnstieg * 0.5) {
@@ -353,7 +434,10 @@ export class Hoerer {
         this.anschlag[m] = zeit;
         this.wartend.push({
           midi: m, t: this.kandidat[m], bestaetigt: zeit, staerke: s, ref: this.kandRef[m], zuwachs: 0,
-          oberton: false, deutlich: true, wieder: !!this.wieder[m], eltern: null,
+          oberton: false, deutlich: true, wieder: !!this.wieder[m], eltern: null, hammer: this.kandHammer[m],
+          // Tonhöhe der ersten Teiltöne genau merken: gleitet sie bis zur Freigabe,
+          // war es eine Stimme o. Ä.
+          fein: taste.fein.map((j) => feinBin(mL, taste.lang[j].lo, taste.lang[j].hi)),
         });
       }
       this.klang[m] = s - this.boden[m] >= this.schwelleBoden ? 1 : 0;
@@ -370,11 +454,32 @@ export class Hoerer {
     // anderen, gleichzeitig angeschlagenen Tons) markieren und herausgeben.
     const neu = [];
     const bleiben = [];
+    const feinJetzt = (e) => {
+      const taste = this.tasten[e.midi - TIEFSTE];
+      return taste.fein.map((j) => feinBin(mL, taste.lang[j].lo, taste.lang[j].hi));
+    };
     for (const e of this.wartend) {
-      if (zeit - e.bestaetigt < HALTEN - 1e-6) { bleiben.push(e); continue; }
+      // zur Hälfte der Haltezeit die Tonhöhe noch einmal merken (für erneute Anschläge)
+      if (!e.feinMitte && zeit - e.bestaetigt >= this.halten / 2 - 1e-6) e.feinMitte = feinJetzt(e);
+      if (zeit - e.bestaetigt < this.halten - 1e-6) { bleiben.push(e); continue; }
       // Nach der Haltezeit muss der Ton noch da sein. Beim erneuten Anschlag eines
       // Nachbartons „verschmiert“ das Spektrum sonst kurz zu einem Scheinton.
-      if (this.stark(e.midi, maxS) && this.staerke[e.midi] - this.boden[e.midi] >= this.schwelleBoden) neu.push(e);
+      if (!this.stark(e.midi, maxS) || this.staerke[e.midi] - this.boden[e.midi] < this.schwelleBoden) continue;
+      // Klaviersaiten halten ihre Tonhöhe. Gleitet sie (Sprechstimme, Pfeifen,
+      // Sirene), ist es kein Klavierton. Median über die Teiltöne: Bei einer
+      // Stimme gleiten alle gleich, beim Klavier stört höchstens ein Nachbarton einen.
+      const jetzt = feinJetzt(e);
+      const median = (vorher) => {
+        const c = vorher.map((f, i) => 1200 * Math.log2(jetzt[i] / f)).sort((a, b) => a - b);
+        return c.length % 2 ? c[c.length >> 1] : (c[c.length / 2 - 1] + c[c.length / 2]) / 2;
+      };
+      // Beim erneuten Anschlag eines noch klingenden Tons überlagern sich anfangs
+      // alter und neuer Klang – die Tonhöhe wackelt kurz. Dann zählt nur die zweite
+      // Hälfte der Haltezeit (halbe Zeit, halbe Grenze). Eine Stimme gleitet weiter.
+      const wieder = e.wieder && e.feinMitte;
+      e.gleiten = wieder ? 2 * median(e.feinMitte) : median(e.fein);
+      if (Math.abs(e.gleiten) > (wieder ? 2.1 : 1) * this.gleitenMax) continue;
+      neu.push(e);
     }
     this.wartend = bleiben;
     if (neu.length) {
