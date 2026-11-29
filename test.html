@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tastenregen – Prüfungen</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; background: #0e1428; color: #e8ecf6; margin: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { color: #9aa5c4; margin: 0 0 16px; }
+  #zusammenfassung { font-weight: 700; font-size: 16px; margin-bottom: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 6px 8px; border-bottom: 1px solid #222b4a; vertical-align: top; }
+  td:first-child { width: 24px; font-weight: 700; }
+  td:nth-child(2) { width: 38%; }
+  td:last-child { color: #b9c3de; font-size: 13px; }
+  .ok td:first-child, #zusammenfassung.ok { color: #57cc99; }
+  .fehler td:first-child, #zusammenfassung.fehler { color: #ef476f; }
+  a { color: #4cc9f0; }
+</style>
+</head>
+<body>
+  <h1>Tastenregen – Prüfungen</h1>
+  <p>Die Mikrofon-Prüfungen nutzen künstlich erzeugte Klaviertöne (Obertöne, Schwebung, Nachhall, Rauschen). Ein echtes Klavier im Raum klingt anders. <a href="./">Zurück zum Spiel</a></p>
+  <div id="zusammenfassung">Läuft …</div>
+  <table><tbody id="ausgabe"></tbody></table>
+  <script type="module" src="js/test.js"></script>
+</body>
+</html>

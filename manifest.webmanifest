@@ -1,0 +1,17 @@
+{
+  "name": "Tastenregen – Klavier üben mit fallenden Noten",
+  "short_name": "Tastenregen",
+  "description": "Lied hochladen, am echten Klavier spielen: Tastenregen hört zu und wartet an der Linie, bis der richtige Ton kommt.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0f1f",
+  "theme_color": "#0a0f1f",
+  "icons": [
+    { "src": "bilder/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "bilder/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "bilder/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

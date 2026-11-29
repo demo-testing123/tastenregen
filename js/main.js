@@ -1,0 +1,684 @@
+// Tastenregen – Bedienung, Eingänge (Mikrofon, MIDI, Tastatur) und Spielschleife.
+import { Leinwand, FARBEN } from './zeichnen.js';
+import { Spiel } from './spiel.js';
+import { Hoerer } from './hoeren.js';
+import { Klang } from './klang.js';
+import { notenName, leseNotation, kurzHash } from './notation.js';
+import { leseMidi } from './midi.js';
+import { EINGEBAUT, ladeEingebaut, eigeneLieder, speichereEigenes, loescheEigenes, ladeEigenes, zuBase64 } from './lieder.js';
+
+const $ = (id) => document.getElementById(id);
+const jetztSek = () => performance.now() / 1000;
+
+// ---------- Einstellungen ----------
+const STANDARD = {
+  empf: 5, namen: 'de', sicht: 4, stelleFinden: true, nachsichtig: true,
+  begleitung: false, tastenklang: true, tempo: 100, modus: 'warten', oktave: 4, midi: false,
+};
+let einst = { ...STANDARD };
+try { Object.assign(einst, JSON.parse(localStorage.getItem('tastenregen.einstellungen')) || {}); } catch { /* egal */ }
+const speichereEinst = () => localStorage.setItem('tastenregen.einstellungen', JSON.stringify(einst));
+
+// ---------- Zustand ----------
+const leinwand = new Leinwand($('leinwand'));
+const klang = new Klang();
+let lied = null;
+let liedEintrag = null;
+let spiel = null;
+let modi = [];
+let hand = 'beide';
+let laeuft = false;
+let spielSek = 0;
+let fertigGezeigt = false;
+const licht = new Map();
+let mikro = null;
+let midiZugang = null;
+let gehoert = [];
+
+const tempoFaktor = () => einst.tempo / 100;
+
+// ---------- Hilfen ----------
+let toastTimer = 0;
+function toast(text, ms = 2600) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('zeigen');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('zeigen'), ms);
+}
+
+function farbe(spur) {
+  const s = lied?.spuren[spur];
+  if (!s) return FARBEN.rechts[0];
+  const gleiche = lied.spuren.filter((x) => x.hand === s.hand);
+  const k = gleiche.indexOf(s);
+  const liste = FARBEN[s.hand] || FARBEN.rechts;
+  return liste[k % liste.length];
+}
+
+function name(m, be) {
+  return notenName(m, { stil: einst.namen === 'int' ? 'int' : 'de', be, mitOktave: true });
+}
+
+// ---------- Lieder öffnen ----------
+function modiFuer(h) {
+  return lied.spuren.map((s) => (h === 'beide' || s.hand === h ? 'ueben' : 'zeigen'));
+}
+
+function ladeStand(id) {
+  try { return JSON.parse(localStorage.getItem('tastenregen.stand.' + id)); } catch { return null; }
+}
+
+function speichereStand() {
+  if (!lied || !spiel || !lied.id) return;
+  const s = spiel.aktuell;
+  const stand = {
+    zeit: s ? s.t : lied.dauer,
+    takt: spiel.takt,
+    takte: lied.takte.length,
+    hand,
+    fertig: spiel.fertig,
+    datum: Date.now(),
+  };
+  try { localStorage.setItem('tastenregen.stand.' + lied.id, JSON.stringify(stand)); } catch { /* voll */ }
+}
+
+let ladeNr = 0; // verhindert, dass ein langsam ladendes Lied ein später gewähltes überschreibt
+
+function oeffneLied(neu, eintrag) {
+  ladeNr++;
+  lied = neu;
+  liedEintrag = eintrag;
+  const haende = new Set(lied.spuren.map((s) => s.hand));
+  const stand = ladeStand(lied.id);
+  hand = stand?.hand && (stand.hand === 'beide' || haende.has(stand.hand)) ? stand.hand : 'beide';
+  modi = modiFuer(hand);
+  spiel = new Spiel(lied, modi, { stelleFinden: einst.stelleFinden, nachsichtig: einst.nachsichtig && !!mikro });
+  spiel.tempo = tempoFaktor();
+  laeuft = false;
+  spielSek = 0;
+  fertigGezeigt = false;
+  leinwand.setzeBereich(lied.bereich[0] - 2, lied.bereich[1] + 2);
+  $('liedTitel').textContent = lied.titel;
+  $('liedUnter').textContent = lied.untertitel || '';
+  document.title = `${lied.titel} – Tastenregen`;
+  $('willkommen').hidden = true;
+  for (const b of document.querySelectorAll('#handGruppe button')) {
+    const h = b.dataset.hand;
+    b.disabled = h !== 'beide' && (!haende.has(h) || haende.size < 2);
+    b.classList.toggle('an', h === hand);
+  }
+  $('handGruppe').hidden = haende.size < 2;
+  localStorage.setItem('tastenregen.zuletzt', lied.id);
+  history.replaceState(null, '', '#lied=' + encodeURIComponent(lied.id));
+  zeigeBanner(stand);
+  aktualisiereKnoepfe();
+}
+
+function zeigeBanner(stand) {
+  const b = $('banner');
+  b.replaceChildren();
+  const ersterT = spiel.schritte[0]?.t ?? 0;
+  if (!stand || stand.fertig || stand.zeit <= ersterT + 0.01) { b.hidden = true; return; }
+  const handText = { beide: 'beide Hände', rechts: 'rechte Hand', links: 'linke Hand' }[stand.hand] || '';
+  const text = document.createElement('span');
+  text.textContent = `Zuletzt warst du bei Takt ${stand.takt} von ${lied.takte.length}${handText ? ' (' + handText + ')' : ''}.`;
+  const weiter = document.createElement('button');
+  weiter.className = 'haupt';
+  weiter.textContent = `▶ Weiter bei Takt ${stand.takt}`;
+  weiter.onclick = () => { spiel.springeZuZeit(stand.zeit); b.hidden = true; speichereStand(); };
+  const vorn = document.createElement('button');
+  vorn.textContent = 'Von vorn';
+  vorn.onclick = () => { spiel.springeZuTakt(1); b.hidden = true; speichereStand(); };
+  b.append(text, weiter, vorn);
+  b.hidden = false;
+}
+
+async function oeffneEingebaut(id) {
+  const e = EINGEBAUT.find((x) => x.id === id);
+  if (!e) return;
+  const nr = ++ladeNr;
+  try {
+    const neu = await ladeEingebaut(e);
+    if (nr !== ladeNr) return;
+    oeffneLied(neu, e);
+  } catch (err) {
+    toast('Lied konnte nicht geladen werden: ' + err.message, 4000);
+  }
+}
+
+function oeffneEigenes(id) {
+  const e = eigeneLieder().find((x) => x.id === id);
+  if (!e) return false;
+  try {
+    oeffneLied(ladeEigenes(e), e);
+    return true;
+  } catch (err) {
+    toast('Lied konnte nicht geladen werden: ' + err.message, 4000);
+    return false;
+  }
+}
+
+async function oeffneDatei(datei) {
+  if (!datei) return;
+  try {
+    const buf = await datei.arrayBuffer();
+    const daten = leseMidi(buf);
+    const b64 = zuBase64(buf);
+    const titel = datei.name.replace(/\.(mid|midi|rmi|kar)$/i, '').replace(/[_]+/g, ' ').trim() || daten.titel || 'MIDI-Lied';
+    if (!daten.spuren.some((s) => s.noten.length)) throw new Error('keine Noten darin');
+    const eintrag = { id: 'midi-' + kurzHash(b64), titel, art: 'midi', daten: b64, datum: Date.now() };
+    const gespeichert = speichereEigenes(eintrag);
+    oeffneLied(ladeEigenes(eintrag), eintrag);
+    $('dlgLieder').close();
+    toast(gespeichert ? `„${titel}“ geöffnet und gespeichert` : `„${titel}“ geöffnet (zu groß zum Speichern)`);
+  } catch (err) {
+    toast('Diese Datei kann ich nicht lesen: ' + err.message, 4500);
+  }
+}
+
+// ---------- Liederliste ----------
+function standText(id) {
+  const s = ladeStand(id);
+  if (!s) return null;
+  if (s.fertig) return { text: '✓ geschafft', weiter: false };
+  if (s.takt > 1) return { text: `Takt ${s.takt}/${s.takte}`, weiter: true };
+  return null;
+}
+
+function eintragKnopf(titel, info, stufe, id, klick) {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.className = 'waehlen';
+  const t = document.createElement('span'); t.className = 'titel'; t.textContent = titel;
+  const i = document.createElement('span'); i.className = 'info'; i.textContent = info;
+  const st = document.createElement('span'); st.className = 'stufe';
+  const s = standText(id);
+  if (s) { st.textContent = s.text; st.classList.toggle('weiter', s.weiter); } else st.textContent = stufe;
+  b.append(t, i, st);
+  b.onclick = klick;
+  li.append(b);
+  return li;
+}
+
+function zeigeLiederliste() {
+  const ein = $('listeEingebaut');
+  ein.replaceChildren(...EINGEBAUT.map((e) =>
+    eintragKnopf(e.titel, `${e.komponist} · ${e.info}`, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
+  const eigene = eigeneLieder();
+  const liste = $('listeEigene');
+  if (!eigene.length) {
+    const li = document.createElement('li');
+    li.className = 'leer';
+    li.textContent = 'Noch keine. Öffne eine MIDI-Datei oder tippe Noten ein.';
+    liste.replaceChildren(li);
+  } else {
+    liste.replaceChildren(...eigene.map((e) => {
+      const li = eintragKnopf(e.titel, e.art === 'midi' ? 'MIDI-Datei' : 'Eigene Noten', '', e.id, () => { $('dlgLieder').close(); oeffneEigenes(e.id); });
+      const x = document.createElement('button');
+      x.className = 'loeschen';
+      x.title = 'Aus diesem Browser löschen';
+      x.setAttribute('aria-label', `„${e.titel}“ löschen`);
+      x.textContent = '✕';
+      x.onclick = () => {
+        if (!confirm(`„${e.titel}“ aus diesem Browser löschen? Das lässt sich nicht rückgängig machen.`)) return;
+        loescheEigenes(e.id);
+        zeigeLiederliste();
+      };
+      li.append(x);
+      return li;
+    }));
+  }
+}
+
+// ---------- Spielschleife ----------
+let letzteBildZeit = performance.now();
+
+function spieleNotenZwischen(a, b) {
+  if (!lied || b <= a) return;
+  const noten = lied.noten;
+  let lo = 0, hi = noten.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (noten[mid].t <= a) lo = mid + 1; else hi = mid; }
+  for (let i = lo; i < noten.length && noten[i].t <= b; i++) {
+    const n = noten[i];
+    const m = modi[n.spur];
+    if (m === 'aus') continue;
+    if (einst.modus === 'anhoeren' || (einst.begleitung && m === 'zeigen')) {
+      klang.spiele(n.midi, Math.min(n.d, 4) / tempoFaktor(), n.vel ?? 90);
+    }
+  }
+}
+
+function schritt(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - letzteBildZeit) / 1000));
+  letzteBildZeit = now;
+  const jetzt = now / 1000;
+  if (spiel && laeuft) {
+    spielSek += dt;
+    const vorZeit = spiel.zeit;
+    const vorSchritt = spiel.schritt;
+    spiel.tempo = tempoFaktor();
+    spiel.tick(dt * tempoFaktor(), einst.modus, jetzt);
+    spieleNotenZwischen(vorZeit, spiel.zeit);
+    if (spiel.schritt !== vorSchritt) speichereStand();
+    if (spiel.fertig && spiel.zeit >= lied.dauer - 0.05 && !fertigGezeigt) fertig();
+  }
+  if (lied && spiel && !leinwand.passtGanz) folgeNoten();
+  leinwand.bewege(dt);
+  leinwand.zeichne({
+    lied, spiel, modi, sichtSek: einst.sicht, namen: einst.namen, licht, jetzt,
+    modus: einst.modus, farbe, zeit: spiel ? spiel.zeit : 0,
+  });
+  aktualisiereAnzeige(jetzt);
+}
+
+/** Schmaler Bildschirm: die Klaviatur zeigt den Bereich der nächsten Noten. */
+function folgeNoten() {
+  let lo = 200, hi = -1;
+  const von = spiel.zeit - 0.3, bis = spiel.zeit + einst.sicht * 0.75;
+  const noten = lied.noten;
+  let i = 0, j = noten.length;
+  while (i < j) { const mid = (i + j) >> 1; if (noten[mid].t < von - (lied.maxDauer || 8)) i = mid + 1; else j = mid; }
+  for (; i < noten.length && noten[i].t <= bis; i++) {
+    const n = noten[i];
+    if (modi[n.spur] === 'aus' || n.t + n.d < von) continue;
+    if (n.midi < lo) lo = n.midi;
+    if (n.midi > hi) hi = n.midi;
+  }
+  for (const n of spiel.aktuell?.noten || []) { lo = Math.min(lo, n.midi); hi = Math.max(hi, n.midi); }
+  if (hi >= lo) leinwand.folge(lo, hi);
+}
+
+function bild(now) {
+  schritt(now);
+  requestAnimationFrame(bild);
+}
+
+// Läuft der Browser im Hintergrund ohne Bildwiederholung, trotzdem weiterzählen.
+setInterval(() => { if (performance.now() - letzteBildZeit > 250) schritt(performance.now()); }, 120);
+
+function fertig() {
+  fertigGezeigt = true;
+  laeuft = false;
+  speichereStand();
+  aktualisiereKnoepfe();
+  if (einst.modus === 'anhoeren') return;
+  const min = Math.floor(spielSek / 60);
+  const sek = Math.round(spielSek % 60);
+  $('fertigText').textContent = `„${lied.titel}“ · ${min}:${String(sek).padStart(2, '0')} min gespielt · ${spiel.fehler} ${spiel.fehler === 1 ? 'Fehler' : 'Fehler'}`;
+  $('dlgFertig').showModal();
+}
+
+// ---------- Anzeige ----------
+let letzteAnzeige = '';
+function aktualisiereAnzeige(jetzt) {
+  let ziel = 'Als Nächstes: –', takt = 'Takt – / –', anteil = 0, fehler = 'Fehler: 0';
+  if (spiel && lied) {
+    const s = spiel.aktuell;
+    if (s) {
+      const namen = [...s.noten].sort((a, b) => a.midi - b.midi).map((n) => name(n.midi, n.be)).join(' + ');
+      ziel = `${spiel.wartet ? 'Spiel jetzt' : 'Als Nächstes'}: <b>${namen}</b>`;
+    } else if (spiel.schritte.length) {
+      ziel = 'Ende erreicht 🎉';
+    }
+    takt = `Takt ${Math.min(spiel.takt, lied.takte.length)} / ${lied.takte.length}`;
+    anteil = spiel.schritte.length ? spiel.schritt / spiel.schritte.length : 0;
+    fehler = `Fehler: ${spiel.fehler}`;
+  }
+  gehoert = gehoert.filter((g) => jetzt - g.t < 0.8);
+  const hText = mikro || midiZugang ? 'Gehört: ' + (gehoert.length ? [...new Set(gehoert.map((g) => name(g.midi, false)))].join(' ') : '–') : 'Gehört: –';
+  const neu = ziel + takt + anteil.toFixed(3) + fehler + hText;
+  if (neu !== letzteAnzeige) {
+    letzteAnzeige = neu;
+    $('ziel').innerHTML = ziel;
+    $('taktAnzeige').textContent = takt;
+    $('fortschrittBalken').style.width = (anteil * 100).toFixed(2) + '%';
+    $('fehlerAnzeige').textContent = fehler;
+    $('gehoert').textContent = hText;
+  }
+  if (mikro) {
+    const p = Math.max(0, Math.min(1, (mikro.hoerer.pegel + 70) / 55));
+    $('pegelBalken').style.width = (p * 100).toFixed(0) + '%';
+  }
+}
+
+function aktualisiereKnoepfe() {
+  const b = $('btnStart');
+  if (laeuft) b.textContent = '⏸ Pause';
+  else if (spiel && spiel.fertig) b.textContent = '↺ Nochmal';
+  else if (spiel && spiel.schritt > 0) b.textContent = '▶ Weiter';
+  else b.textContent = '▶ Start';
+  for (const x of document.querySelectorAll('#modusGruppe button')) x.classList.toggle('an', x.dataset.modus === einst.modus);
+  $('tempo').value = einst.tempo;
+  $('tempoWert').textContent = einst.tempo + ' %';
+}
+
+// ---------- Eingaben ----------
+function leuchte(midi, f, dauer = 0.35) {
+  licht.set(midi, { farbe: f, bis: jetztSek() + dauer });
+}
+
+// Bildschirm beim Spielen nicht ausgehen lassen (Handy/Tablet)
+let wachSperre = null;
+async function wachHalten(an) {
+  try {
+    if (an && !wachSperre && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      wachSperre = await navigator.wakeLock.request('screen');
+      wachSperre.addEventListener('release', () => { wachSperre = null; });
+    } else if (!an && wachSperre) {
+      const s = wachSperre;
+      wachSperre = null;
+      await s.release();
+    }
+  } catch { /* nicht erlaubt oder nicht unterstützt */ }
+}
+
+let querTippGezeigt = false;
+function querTipp() {
+  if (querTippGezeigt || !lied || leinwand.passtGanz) return;
+  if (window.matchMedia('(orientation: portrait)').matches && window.innerWidth < 700) {
+    querTippGezeigt = true;
+    toast('Tipp: Handy quer halten – dann passen mehr Tasten aufs Bild.', 4000);
+  }
+}
+
+function starte() {
+  if (!spiel) return;
+  klang.bereit();
+  if (spiel.fertig) { spiel.springeZuTakt(1); spiel.fehler = 0; spielSek = 0; fertigGezeigt = false; }
+  $('banner').hidden = true;
+  laeuft = true;
+  wachHalten(true);
+  querTipp();
+  aktualisiereKnoepfe();
+}
+
+function pausiere() {
+  laeuft = false;
+  if (!mikro) wachHalten(false);
+  speichereStand();
+  aktualisiereKnoepfe();
+}
+
+function eingabe(midi, quelle, extra = {}) {
+  if (!spiel) return;
+  const jetzt = jetztSek();
+  if (quelle !== 'mikro' || (!extra.oberton && extra.deutlich !== false)) gehoert.push({ midi, t: jetzt });
+  if (einst.modus === 'anhoeren') { leuchte(midi, '#9aa5c4'); return; }
+  if (!laeuft && !spiel.fertig) starte();
+  const vor = spiel.schritt;
+  const r = spiel.eingabe(midi, jetzt, { quelle, ...extra });
+  if (r.art === 'weiter' || r.art === 'teil') leuchte(midi, FARBEN.richtig);
+  else if (r.art === 'falsch') leuchte(midi, FARBEN.falsch, 0.45);
+  else if (quelle !== 'mikro') leuchte(midi, '#9aa5c4');
+  if (r.sprung) toast(`Stelle erkannt: weiter bei Takt ${r.sprung.takt}`);
+  if (spiel.schritt !== vor) speichereStand();
+}
+
+// Mikrofon
+async function mikroUmschalten() {
+  if (mikro) {
+    clearInterval(mikro.timer);
+    mikro.stream.getTracks().forEach((t) => t.stop());
+    mikro.quelle.disconnect();
+    mikro = null;
+    $('btnMikro').classList.remove('an');
+    $('btnMikro').querySelector('span').textContent = 'Mikrofon';
+    $('pegelBalken').style.width = '0';
+    if (!laeuft) wachHalten(false);
+    if (spiel) spiel.nachsichtig = false;
+    toast('Mikrofon aus');
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) { toast('Dieser Browser erlaubt hier kein Mikrofon (HTTPS nötig).', 4000); return; }
+  try {
+    const ctx = klang.bereit();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const quelle = ctx.createMediaStreamSource(stream);
+    const hoerer = new Hoerer(ctx.sampleRate);
+    hoerer.setzeEmpfindlichkeit(einst.empf);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = hoerer.fenster;
+    analyser.smoothingTimeConstant = 0;
+    quelle.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      const ev = hoerer.verarbeite(buf, jetztSek());
+      for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+    }, 25);
+    mikro = { ctx, stream, quelle, analyser, hoerer, timer };
+    wachHalten(true);
+    $('btnMikro').classList.add('an');
+    $('btnMikro').querySelector('span').textContent = 'Mikrofon an';
+    if (spiel) spiel.nachsichtig = einst.nachsichtig;
+    toast('Mikrofon an – spiel einfach los. Zum Einpegeln kurz still sein.', 3500);
+  } catch (err) {
+    toast(err.name === 'NotAllowedError' ? 'Mikrofon wurde nicht erlaubt.' : 'Mikrofon geht nicht: ' + err.message, 4500);
+  }
+}
+
+// MIDI
+function midiNachricht(e) {
+  const [st, d1, d2] = e.data;
+  const art = st & 0xf0;
+  if (art === 0x90 && d2 > 0) eingabe(d1, 'midi');
+}
+
+async function midiAn(still = false) {
+  if (!navigator.requestMIDIAccess) {
+    if (!still) toast('Dieser Browser kann kein MIDI. Chrome oder Edge nehmen.', 4000);
+    return;
+  }
+  try {
+    midiZugang = await navigator.requestMIDIAccess();
+    const verbinde = () => {
+      const namen = [];
+      for (const inp of midiZugang.inputs.values()) { inp.onmidimessage = midiNachricht; namen.push(inp.name); }
+      const b = $('btnMidi');
+      b.classList.toggle('an', namen.length > 0);
+      b.classList.toggle('warn', namen.length === 0);
+      b.querySelector('span').textContent = namen.length ? namen[0].slice(0, 18) : 'MIDI: kein Gerät';
+      b.title = namen.length ? 'Verbunden: ' + namen.join(', ') : 'Kein MIDI-Gerät gefunden – Digitalpiano per USB anschließen';
+    };
+    midiZugang.onstatechange = verbinde;
+    verbinde();
+    einst.midi = true;
+    speichereEinst();
+    if (!still) toast(midiZugang.inputs.size ? 'MIDI verbunden' : 'Kein MIDI-Gerät gefunden – Digitalpiano per USB anschließen', 3500);
+  } catch {
+    if (!still) toast('MIDI wurde nicht erlaubt.', 3500);
+  }
+}
+
+// Computertastatur
+const CODES = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16 };
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (laeuft) pausiere(); else starte(); return; }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); taktSprung(-1); return; }
+  if (e.code === 'ArrowRight') { e.preventDefault(); taktSprung(1); return; }
+  if (e.code === 'Home') { e.preventDefault(); anfang(); return; }
+  if (e.code === 'KeyZ' || e.code === 'KeyX') {
+    einst.oktave = Math.max(1, Math.min(7, einst.oktave + (e.code === 'KeyX' ? 1 : -1)));
+    speichereEinst();
+    $('oktavAnzeige').textContent = 'C' + einst.oktave;
+    toast(`Computertastatur: A = C${einst.oktave}`, 1500);
+    return;
+  }
+  if (e.repeat || !(e.code in CODES)) return;
+  const midi = (einst.oktave + 1) * 12 + CODES[e.code];
+  if (einst.tastenklang) klang.spiele(midi, 0.5);
+  eingabe(midi, 'tastatur');
+});
+
+// Klick auf die Klaviatur
+$('leinwand').addEventListener('pointerdown', (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const m = leinwand.tasteBei(e.clientX - r.left, e.clientY - r.top);
+  if (m === null) return;
+  e.preventDefault();
+  if (einst.tastenklang) klang.spiele(m, 0.5);
+  eingabe(m, 'tastatur');
+});
+
+// ---------- Steuerung ----------
+function taktSprung(d) {
+  if (!spiel) return;
+  spiel.springeZuTakt(spiel.takt + d);
+  $('banner').hidden = true;
+  speichereStand();
+}
+function anfang() {
+  if (!spiel) return;
+  spiel.springeZuTakt(1);
+  fertigGezeigt = false;
+  $('banner').hidden = true;
+  speichereStand();
+  aktualisiereKnoepfe();
+}
+
+$('btnStart').onclick = () => (laeuft ? pausiere() : starte());
+$('btnAnfang').onclick = anfang;
+$('btnZurueck').onclick = () => taktSprung(-1);
+$('btnVor').onclick = () => taktSprung(1);
+$('btnMikro').onclick = mikroUmschalten;
+$('btnMidi').onclick = () => midiAn(false);
+$('btnLieder').onclick = () => { zeigeLiederliste(); $('dlgLieder').showModal(); };
+$('btnEinst').onclick = () => $('dlgEinst').showModal();
+
+for (const b of document.querySelectorAll('#modusGruppe button')) {
+  b.onclick = () => {
+    einst.modus = b.dataset.modus;
+    speichereEinst();
+    if (spiel && einst.modus === 'warten') spiel.setzeModi(modi);
+    aktualisiereKnoepfe();
+  };
+}
+for (const b of document.querySelectorAll('#handGruppe button')) {
+  b.onclick = () => {
+    if (!spiel) return;
+    hand = b.dataset.hand;
+    modi = modiFuer(hand);
+    spiel.setzeModi(modi);
+    for (const x of document.querySelectorAll('#handGruppe button')) x.classList.toggle('an', x === b);
+    speichereStand();
+  };
+}
+$('tempo').oninput = () => {
+  einst.tempo = Number($('tempo').value);
+  $('tempoWert').textContent = einst.tempo + ' %';
+  speichereEinst();
+};
+
+$('fortschritt').addEventListener('pointerdown', (e) => {
+  if (!spiel || !lied) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const anteil = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  const ziel = spiel.schritte[Math.min(spiel.schritte.length - 1, Math.floor(anteil * spiel.schritte.length))];
+  if (ziel) spiel.springeZuZeit(ziel.t);
+  fertigGezeigt = false;
+  $('banner').hidden = true;
+  speichereStand();
+});
+$('fortschritt').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); taktSprung(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); taktSprung(1); }
+});
+
+// Willkommen
+for (const b of document.querySelectorAll('[data-beispiel]')) b.onclick = () => oeffneEingebaut(b.dataset.beispiel);
+$('dateiWillkommen').onchange = (e) => oeffneDatei(e.target.files[0]);
+$('datei').onchange = (e) => oeffneDatei(e.target.files[0]);
+
+// Ziehen und Ablegen (überall)
+const ablage = $('ablage');
+window.addEventListener('dragover', (e) => { e.preventDefault(); ablage.classList.add('drueber'); });
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) ablage.classList.remove('drueber'); });
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  ablage.classList.remove('drueber');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) oeffneDatei(f);
+});
+
+// Noten eintippen
+$('btnText').onclick = () => {
+  const text = $('textNoten').value;
+  const { lied: neu, fehler } = leseNotation(text);
+  if (fehler.length) { $('textFehler').textContent = fehler.slice(0, 3).join(' · '); return; }
+  if (!neu.noten.length) { $('textFehler').textContent = 'Keine Noten gefunden.'; return; }
+  $('textFehler').textContent = '';
+  const eintrag = { id: 'text-' + kurzHash(text), titel: neu.titel, art: 'text', daten: text, datum: Date.now() };
+  speichereEigenes(eintrag);
+  $('dlgLieder').close();
+  oeffneLied(ladeEigenes(eintrag), eintrag);
+};
+
+// Einstellungen
+function bindeEinst() {
+  const r = (id, key, fmt, nachher) => {
+    const el = $(id);
+    el.value = einst[key];
+    const out = $(id + 'Wert');
+    if (out) out.textContent = fmt(einst[key]);
+    el.oninput = () => { einst[key] = Number(el.value); if (out) out.textContent = fmt(einst[key]); speichereEinst(); nachher?.(); };
+  };
+  r('empf', 'empf', (v) => String(v), () => mikro?.hoerer.setzeEmpfindlichkeit(einst.empf));
+  r('sicht', 'sicht', (v) => `${v} s`);
+  $('namen').value = einst.namen;
+  $('namen').onchange = () => { einst.namen = $('namen').value; speichereEinst(); };
+  const h = (id, key, nachher) => {
+    $(id).checked = !!einst[key];
+    $(id).onchange = () => { einst[key] = $(id).checked; speichereEinst(); nachher?.(); };
+  };
+  h('stelleFinden', 'stelleFinden', () => { if (spiel) spiel.stelleFinden = einst.stelleFinden; });
+  h('nachsichtig', 'nachsichtig', () => { if (spiel) spiel.nachsichtig = einst.nachsichtig && !!mikro; });
+  h('begleitung', 'begleitung');
+  h('tastenklang', 'tastenklang');
+  $('oktavAnzeige').textContent = 'C' + einst.oktave;
+}
+
+$('dlgFertig').addEventListener('close', () => {
+  const w = $('dlgFertig').returnValue;
+  if (w === 'nochmal') { anfang(); spiel.fehler = 0; spielSek = 0; starte(); }
+  if (w === 'lieder') { zeigeLiederliste(); $('dlgLieder').showModal(); }
+});
+
+// Vollbild (wo der Browser es kann – nicht auf dem iPhone)
+if (document.fullscreenEnabled) {
+  const b = $('btnVoll');
+  b.hidden = false;
+  b.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
+  document.addEventListener('fullscreenchange', () => { b.textContent = document.fullscreenElement ? '🗗' : '⛶'; });
+}
+
+// ---------- Start ----------
+function groesse() { leinwand.groesse(); }
+window.addEventListener('resize', groesse);
+window.addEventListener('orientationchange', () => setTimeout(groesse, 250));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && laeuft) pausiere();
+  if (!document.hidden && (laeuft || mikro)) wachHalten(true);
+});
+
+// Für die Fehlersuche in der Browserkonsole
+window.tastenregen = {
+  get lied() { return lied; }, get spiel() { return spiel; }, get laeuft() { return laeuft; },
+  get mikro() { return mikro; }, einst, eingabe, starte, pausiere,
+};
+
+bindeEinst();
+aktualisiereKnoepfe();
+groesse();
+requestAnimationFrame(bild);
+if (einst.midi) midiAn(true);
+
+(async () => {
+  const ausAdresse = decodeURIComponent((location.hash.match(/lied=([^&]+)/) || [])[1] || '');
+  const id = ausAdresse || localStorage.getItem('tastenregen.zuletzt');
+  if (!id) return;
+  if (EINGEBAUT.some((e) => e.id === id)) await oeffneEingebaut(id);
+  else oeffneEigenes(id);
+})();

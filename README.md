@@ -1,0 +1,48 @@
+# Tastenregen 🎹
+
+Klavier üben mit fallenden Noten – auf dem **echten Klavier**.
+
+Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erkennt den gespielten Ton und zeigt die Noten von oben nach unten auf einer Klaviatur. Im **Wartemodus** bleibt alles an der Linie stehen, bis der richtige Ton kommt. Hörst du auf, bleibt das Spiel genau dort hängen – auch beim nächsten Besuch geht es an derselben Stelle weiter.
+
+## Was es kann
+
+- **Lieder:** eigene MIDI-Dateien (`.mid`), Beispiel *Clair de Lune* (Debussy), *Alle meine Entchen*, *Ode an die Freude* – oder Noten selbst eintippen.
+- **Eingänge:** Mikrofon (akustisches Klavier), Digitalpiano über USB-/Bluetooth-MIDI, Computertastatur oder Klick auf die Tasten.
+- **Wartemodus:** Die nächste Note bleibt an der Linie stehen und leuchtet auf der Klaviatur, bis sie gespielt wird.
+- **Stand merken:** Je Lied wird gespeichert, wo du warst. Beim Öffnen steht „Weiter bei Takt …“.
+- **Stelle finden:** Spielst du woanders im Lied weiter, erkennt das Spiel nach vier passenden Tönen, wo du bist, und springt dorthin.
+- **Hände:** links, rechts oder beide üben. Die andere Hand wird nur angezeigt und auf Wunsch vorgespielt.
+- **Tempo** 20–150 %, **Anhören**-Modus, Takt vor und zurück, Sprung per Fortschrittsbalken.
+- Notennamen deutsch (H, B, Fis, Es) oder international.
+- **Handy und Tablet:** Passt nicht die ganze Klaviatur aufs Display, folgt der Ausschnitt den gerade gebrauchten Tasten. Tippen auf die Tasten geht auch mit mehreren Fingern. Der Bildschirm bleibt beim Spielen an. Über „Zum Startbildschirm“ lässt es sich wie eine App starten. Am besten quer aufs Notenpult stellen.
+
+## Bedienung
+
+| Taste | Wirkung |
+|---|---|
+| `Leertaste` | Start / Pause |
+| `←` `→` | Takt zurück / vor |
+| `Pos1` | Zum Anfang |
+| `A S D F G H J K` | weiße Tasten ab C (Computertastatur) |
+| `W E T Z U` | schwarze Tasten |
+| `Y` / `X` | Oktave tiefer / höher |
+
+## Wie die Tonerkennung arbeitet
+
+Etwa 40-mal pro Sekunde werden zwei Spektren berechnet: ein langes Fenster (~170 ms) für die Tonhöhe und ein kurzes (~85 ms) für den Anschlag. Für jede der 88 Tasten werden Grundton und Obertöne gesucht. Ein Ton zählt, wenn seine Obertöne plötzlich ansteigen, sein Grundton als schmale Spitze zu hören ist und er nicht nur der Oberton eines gleichzeitig gespielten tieferen Tons ist. Dadurch klappen auch Akkorde und wiederholte Töne.
+
+Am Mikrofon lassen sich Oktaven kaum unterscheiden. Darum reicht dort bei Akkorden ein Treffer je Tonname, und mit „Akkorde nachsichtig“ genügt nach kurzer Zeit die Hälfte der Töne. Töne, die sich durch Obertöne erklären lassen, zählen nicht als Fehler.
+
+**Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Der Fehlerzähler ist am Mikrofon nur ungefähr. Am zuverlässigsten ist ein Digitalpiano per MIDI.
+
+Die Prüfseite [`test.html`](test.html) testet Notenleser, Spiellogik und die Tonerkennung mit künstlich erzeugten Klaviertönen. Darunter ist ein simulierter Mitspieler, der Clair de Lune mit beiden Händen spielt, während das Spiel die rechte Hand abfragt. Ein echtes Klavier im Raum klingt anders als diese Simulation.
+
+## Lokal starten
+
+Mikrofon und MIDI brauchen `https://` oder `localhost`. Unter Windows: `start-lokal.bat` doppelklicken (braucht Python), dann öffnet sich `http://localhost:8772`.
+
+## Quellen
+
+- *Clair de Lune* (Suite bergamasque, L. 75): MIDI vom [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778), gesetzt von Keith OHara nach der Ausgabe E. Fromont (1905), **gemeinfrei**. Datei unverändert in `lieder/clair_de_lune.mid`.
+- *Alle meine Entchen* (Kinderlied) und *Ode an die Freude* (Beethoven): gemeinfreie Melodien, selbst notiert.
+- Alles andere: eigener Code ohne Fremdbibliotheken.

@@ -1,0 +1,456 @@
+// Prüfungen für Tastenregen. Läuft im Browser (test.html).
+import { leseNote, notenName, leseNotation } from './notation.js';
+import { leseMidi, midiZuLied } from './midi.js';
+import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
+import { Hoerer } from './hoeren.js';
+import { Spiel, VORLAUF } from './spiel.js';
+import { klavier, klavierNote, zufall, hoereAb, vergleiche } from './testklang.js';
+
+const ergebnisse = [];
+const ausgabe = document.getElementById('ausgabe');
+const zusammenfassung = document.getElementById('zusammenfassung');
+
+function zeige(name, ok, detail = '') {
+  ergebnisse.push({ name, ok, detail });
+  const tr = document.createElement('tr');
+  tr.className = ok ? 'ok' : 'fehler';
+  tr.innerHTML = `<td>${ok ? '✔' : '✘'}</td><td>${name}</td><td>${detail}</td>`;
+  ausgabe.appendChild(tr);
+}
+const pause = () => new Promise((r) => setTimeout(r, 0));
+const runde = (x, n = 2) => (Number.isFinite(x) ? x.toFixed(n) : String(x));
+const namen = (liste) => liste.map((m) => notenName(m, { mitOktave: true })).join(' ');
+
+const FILTER = new URLSearchParams(location.search).get('nur');
+
+async function pruefe(name, fn) {
+  if (FILTER && !name.toLowerCase().includes(FILTER.toLowerCase()) && !/einlesen/.test(name)) return;
+  await pause();
+  try {
+    const r = await fn();
+    if (r === true || r === undefined) zeige(name, true);
+    else if (r && typeof r === 'object') zeige(name, !!r.ok, r.detail || '');
+    else zeige(name, false, String(r));
+  } catch (e) {
+    zeige(name, false, 'Fehler: ' + e.message);
+    console.error(e);
+  }
+}
+
+// ---------- Hilfen für die Simulation mit Mikrofon ----------
+const SR = 48000;
+
+function hoerTest(noten, { sr = SR, seed = 3, rauschen = 0.0005, empf = 5, raum = true, pegel = 0.2 } = {}) {
+  const gesamt = Math.max(...noten.map((n) => n.t + n.d)) + 1.2;
+  const audio = klavier(sr, noten, gesamt, { seed, rauschen, raum, pegel });
+  const h = new Hoerer(sr);
+  h.setzeEmpfindlichkeit(empf);
+  const ev = hoereAb(h, audio, sr);
+  return vergleiche(noten, ev);
+}
+
+function folge(midis, { abstand = 0.5, dauer = 0.45, start = 1.0, vel = 90 } = {}) {
+  return midis.map((m, i) => ({ midi: m, t: start + i * abstand, d: dauer, vel }));
+}
+
+function bericht(r) {
+  return `Treffer ${r.treffer}, verpasst ${r.verpasst.length}${r.verpasst.length ? ' (' + namen(r.verpasst.map((n) => n.midi)) + ')' : ''}, ` +
+    `Fehlalarm deutlich ${r.extraEcht.length}${r.extraEcht.length ? ' (' + namen(r.extraEcht.slice(0, 12).map((e) => e.midi)) + (r.extraEcht.length > 12 ? ' …' : '') + ')' : ''}, ` +
+    `davon im Spiel als Fehler: ${r.unerklaert.length}${r.unerklaert.length ? ' (' + namen(r.unerklaert.slice(0, 8).map((e) => e.midi)) + ')' : ''}, ` +
+    `leise ${r.extraLeise.length}, Oberton ${r.extra.length - r.extraEcht.length - r.extraLeise.length}, ` +
+    `falsche Wiederholung ${r.doppelt.length}, Verzögerung Ø ${runde(r.latenzMittel * 1000, 0)} ms / max ${runde(r.latenzMax * 1000, 0)} ms`;
+}
+
+/**
+ * Ein Spieler spielt das Lied fehlerfrei im Takt, das Spiel hört über das
+ * „Mikrofon“ zu und wartet. Prüft, dass kein Schritt zu früh weitergeht
+ * und keiner hängen bleibt.
+ */
+function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infinity, ersetze = null, seed = 5, empf = 5, sr = SR } = {}) {
+  const spiel = new Spiel(lied, modi);
+  spiel.tempo = tempo;
+  const s0 = spiel.schritte[0].t;
+  const start = VORLAUF / tempo;
+  const spuren = spielerSpuren ?? modi.map((m, i) => (m !== 'aus' ? i : -1)).filter((i) => i >= 0);
+  let gespielt = lied.noten
+    .filter((n) => spuren.includes(n.spur) && n.t < bisZeit)
+    .map((n) => ({ midi: n.midi, t: start + (n.t - s0) / tempo, d: Math.min(n.d, 4) / tempo, vel: n.vel ?? 90, schritt: n.schritt }));
+  if (ersetze) gespielt = gespielt.map((n) => (n.schritt === ersetze.schritt ? { ...n, midi: ersetze.midi } : n));
+  // Wie ein Mensch: Vor dem erneuten Anschlag derselben Taste wird sie kurz losgelassen.
+  for (const n of gespielt) {
+    const naechste = gespielt.find((x) => x !== n && x.midi === n.midi && x.t > n.t);
+    if (naechste && naechste.t < n.t + n.d + 0.08) n.d = Math.max(0.05, naechste.t - n.t - 0.08);
+  }
+  const letzterSchritt = spiel.indexAb(bisZeit) - 1;
+  const gesamt = Math.max(...gespielt.map((n) => n.t + n.d)) + 1.5;
+  const audio = klavier(sr, gespielt, gesamt, { seed });
+  const h = new Hoerer(sr);
+  h.setzeEmpfindlichkeit(empf);
+  const N = h.fenster;
+  const buf = new Float32Array(N);
+  const hop = 0.025;
+  const vorrueck = [];
+  const spruenge = [];
+  let fehlerEreignisse = 0;
+  for (let t = hop; t * sr <= audio.length; t += hop) {
+    const ende = Math.round(t * sr);
+    const anfang = ende - N;
+    if (anfang >= 0) buf.set(audio.subarray(anfang, ende));
+    else { buf.fill(0, 0, -anfang); buf.set(audio.subarray(0, ende), -anfang); }
+    for (const e of h.verarbeite(buf, t)) {
+      const vor = spiel.schritt;
+      const r = spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+      if (r.art === 'falsch') fehlerEreignisse++;
+      if (r.sprung) spruenge.push({ t, nach: r.sprung.schritt, von: vor });
+      else for (let k = vor; k < spiel.schritt; k++) vorrueck[k] = t;
+    }
+    const vor = spiel.schritt;
+    spiel.tick(hop * tempo, 'warten', t);
+    for (let k = vor; k < spiel.schritt; k++) vorrueck[k] = t;
+  }
+  const spielzeit = (k) => start + (spiel.schritte[k].t - s0) / tempo;
+  const zuFrueh = [];
+  const spaet = [];
+  const nie = [];
+  for (let k = 0; k <= letzterSchritt; k++) {
+    if (vorrueck[k] === undefined) { nie.push(k); continue; }
+    const d = vorrueck[k] - spielzeit(k);
+    if (d < -0.02) zuFrueh.push(k);
+    else if (d > 0.6) spaet.push(k);
+  }
+  return { spiel, schritte: letzterSchritt + 1, zuFrueh, spaet, nie, spruenge, fehlerEreignisse, vorrueck, spielzeit };
+}
+
+/**
+ * Mitspieler wie ein Mensch im Wartemodus: spielt jede Note, wenn sie auf dem
+ * Bildschirm die Linie erreicht (mit Reaktionszeit), beide Hände. Wartet das
+ * Spiel nach einem Versuch weiter auf denselben Schritt, spielt er ihn nochmal.
+ * Gemessen wird, ob das Lied zu Ende kommt und wie oft nachgespielt werden musste.
+ */
+function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400 } = {}) {
+  const spiel = new Spiel(lied, modi);
+  spiel.tempo = tempo;
+  const h = new Hoerer(sr);
+  const rnd = zufall(seed);
+  const audio = new Float32Array(Math.ceil(maxSek * sr));
+  for (let i = 0; i < audio.length; i++) audio[i] = 0.0005 * (rnd() * 2 - 1);
+  const noten = lied.noten.filter((n) => modi[n.spur] !== 'aus');
+  // gleiche Taste: vor dem nächsten Anschlag loslassen
+  const naechste = noten.map((n, i) => { for (let j = i + 1; j < noten.length; j++) if (noten[j].midi === n.midi) return noten[j].t; return Infinity; });
+  const spiele = (n, i, jetzt, faktor = 1) => {
+    const d = Math.min(Math.min(n.d, 4), naechste[i] - n.t - 0.08 * tempo) / tempo;
+    klavierNote(audio, sr, { midi: n.midi, t: jetzt + reaktion, d: Math.max(0.08, d * faktor), vel: n.vel ?? 90 }, rnd);
+  };
+  const N = h.fenster;
+  const buf = new Float32Array(N);
+  const hop = 0.025;
+  let gespieltBis = spiel.zeit;
+  let idx = 0;
+  let wartSchritt = -1, versuchT = 0, nochmal = 0;
+  let t = hop;
+  for (; t < maxSek - 2; t += hop) {
+    // Noten anschlagen, die jetzt die Linie erreichen
+    while (idx < noten.length && noten[idx].t <= spiel.zeit + 1e-6) {
+      if (noten[idx].t > gespieltBis - 1e-6) spiele(noten[idx], idx, t);
+      idx++;
+    }
+    gespieltBis = Math.max(gespieltBis, spiel.zeit);
+    // Steht das Spiel länger am selben Schritt? Den Akkord nochmal spielen.
+    if (spiel.wartet && spiel.aktuell) {
+      if (spiel.schritt !== wartSchritt) { wartSchritt = spiel.schritt; versuchT = t; }
+      else if (t - versuchT > nochmalNach) {
+        for (const n of spiel.aktuell.noten) spiele(n, noten.indexOf(n), t, 0.5);
+        versuchT = t;
+        nochmal++;
+      }
+    }
+    const ende = Math.round(t * sr);
+    buf.set(audio.subarray(ende - N, ende));
+    for (const e of h.verarbeite(buf, t)) spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+    spiel.tick(hop * tempo, 'warten', t);
+    if (spiel.fertig) break;
+  }
+  const letzte = spiel.schritte[spiel.schritte.length - 1]?.t ?? 0;
+  const ideal = (letzte - (spiel.schritte[0]?.t ?? 0) + VORLAUF) / tempo;
+  return { spiel, fertig: spiel.fertig, nochmal, sek: t, ideal };
+}
+
+function simBericht(r) {
+  const liste = (a) => (a.length ? a.slice(0, 8).join(',') + (a.length > 8 ? '…' : '') : '–');
+  return `${r.schritte} Schritte · zu früh: ${r.zuFrueh.length} [${liste(r.zuFrueh)}] · spät: ${r.spaet.length} [${liste(r.spaet)}] · ` +
+    `nie erkannt: ${r.nie.length} [${liste(r.nie)}] · als Fehler gezählt: ${r.spiel.fehler}`;
+}
+
+// ---------- Prüfungen ----------
+async function alle() {
+  const t0 = performance.now();
+
+  await pruefe('Notennamen lesen (deutsch und international)', () => {
+    const f = [['C4', 60], ['H4', 71], ['B4', 70], ['Es4', 63], ['As3', 56], ['Fis5', 78], ['F#4', 66], ['Eb4', 63], ['Des4', 61], ['Cis4', 61], ['A0', 21], ['C8', 108]];
+    const falsch = f.filter(([t, m]) => leseNote(t)?.midi !== m);
+    return { ok: !falsch.length, detail: falsch.length ? 'falsch: ' + falsch.map((x) => x[0]).join(', ') : `${f.length} Namen richtig` };
+  });
+
+  await pruefe('Notennamen anzeigen (Kreuz/b, deutsch/international)', () => {
+    const f = [[61, { be: true }, 'Des'], [61, {}, 'Cis'], [70, { be: true }, 'B'], [70, {}, 'Ais'], [71, {}, 'H'], [71, { stil: 'int' }, 'B'], [63, { stil: 'int', be: true }, 'E♭'], [60, { mitOktave: true }, 'C4']];
+    const falsch = f.filter(([m, o, w]) => notenName(m, o) !== w);
+    return { ok: !falsch.length, detail: falsch.map(([m, o, w]) => `${m}→${notenName(m, o)} statt ${w}`).join('; ') || 'alle richtig' };
+  });
+
+  await pruefe('Eingebaute Lieder haben die richtige Taktzahl', async () => {
+    const soll = { entchen: 10, freude: 8 };
+    const ist = {};
+    for (const id of Object.keys(soll)) ist[id] = (await ladeEingebaut(EINGEBAUT.find((e) => e.id === id))).takte.length;
+    return { ok: Object.keys(soll).every((k) => soll[k] === ist[k]), detail: Object.keys(soll).map((k) => `${k}: ${ist[k]} (soll ${soll[k]})`).join(', ') };
+  });
+
+  await pruefe('Textnoten: Entchen, Akkorde, Pausen, Oktave merken', () => {
+    const { lied, fehler } = leseNotation('Tempo: 60\nR: C4 D E:2 | C4+E4+G4:1 -:1 G\nL: C3:4');
+    const r = lied.noten.filter((n) => n.spur === 0).map((n) => `${n.midi}@${n.t}`).join(' ');
+    const soll = '60@0 62@1 64@2 60@4 64@4 67@4 67@6';
+    return { ok: r === soll && !fehler.length && lied.spuren.length === 2 && lied.takte.length === 2, detail: r };
+  });
+
+  let clair;
+  await pruefe('Clair de Lune (MIDI) einlesen', async () => {
+    const e = EINGEBAUT.find((x) => x.id === 'clair-de-lune');
+    clair = await ladeEingebaut(e);
+    const proSpur = clair.spuren.map((s, i) => `${s.name}/${s.hand}: ${clair.noten.filter((n) => n.spur === i).length}`).join(', ');
+    const taktLaenge = clair.takte[1] - clair.takte[0];
+    const wechsel = clair.tonarten.map((t) => `${runde(t.t, 0)}s ${t.be ? '♭' : '♯'}`).join(' ');
+    const ok = clair.noten.length === 1468 && clair.takte.length === 72 && Math.abs(taktLaenge - 4.5) < 1e-6 &&
+      clair.spuren[0].hand === 'rechts' && clair.spuren[1].hand === 'links' && clair.tonarten.length === 3 && !clair.tonarten[1].be;
+    return { ok, detail: `${clair.noten.length} Noten (${proSpur}), ${clair.takte.length} Takte à ${taktLaenge} s, Dauer ${runde(clair.dauer, 1)} s, Tonarten: ${wechsel}, Bereich ${namen(clair.bereich)}` };
+  });
+
+  await pruefe('MIDI Format 0 mit einer Spur wird bei C4 in zwei Hände geteilt', () => {
+    // kleine Datei bauen: C3 und E4 gleichzeitig, dann G4
+    // 480 Ticks = 0x83 0x60, eine Viertel bei 120/min = 0,5 s
+    const ereig = [0x00, 0x90, 48, 80, 0x00, 0x90, 64, 80, 0x83, 0x60, 0x80, 48, 0, 0x00, 0x80, 64, 0, 0x00, 0x90, 67, 80, 0x83, 0x60, 0x80, 67, 0, 0x00, 0xff, 0x2f, 0x00];
+    const kopf = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0];
+    const spur = [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, ereig.length, ...ereig];
+    const lied = bereiteVor(midiZuLied(leseMidi(new Uint8Array([...kopf, ...spur]).buffer)));
+    const r = lied.spuren.map((s) => s.hand).join('/');
+    return { ok: lied.spuren.length === 2 && r === 'rechts/links' && lied.noten.length === 3 && Math.abs(lied.noten[2].t - 0.5) < 1e-6, detail: `${r}, ${lied.noten.map((n) => n.midi + '@' + n.t).join(' ')}` };
+  });
+
+  const entchen = await ladeEingebaut(EINGEBAUT.find((x) => x.id === 'entchen'));
+  const freude = await ladeEingebaut(EINGEBAUT.find((x) => x.id === 'freude'));
+
+  await pruefe('Wartemodus: Zeit bleibt an der nächsten Note stehen', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    for (let i = 0; i < 400; i++) s.tick(0.025, 'warten', i * 0.025);
+    const steht = s.wartet && Math.abs(s.zeit - s.schritte[0].t) < 1e-9 && s.schritt === 0;
+    s.eingabe(60, 10, { quelle: 'midi' });
+    for (let i = 0; i < 400; i++) s.tick(0.025, 'warten', 10 + i * 0.025);
+    return { ok: steht && s.schritt === 1 && s.wartet && Math.abs(s.zeit - s.schritte[1].t) < 1e-9, detail: `steht bei ${runde(s.zeit)} s (Schritt ${s.schritt + 1}, Note ${namen([...s.aktuell.midis])})` };
+  });
+
+  await pruefe('Falsche Taste: Spiel geht nicht weiter, Fehler wird gezählt', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    const r = s.eingabe(62, 1, { quelle: 'midi' });
+    return { ok: r.art === 'falsch' && s.schritt === 0 && s.fehler === 1, detail: `Antwort ${r.art}, Schritt ${s.schritt}, Fehler ${s.fehler}` };
+  });
+
+  await pruefe('Ganzes Entchen per MIDI-Tastatur durchspielen (wartet jedes Mal)', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    let t = 0, wartete = 0;
+    for (const n of entchen.noten) {
+      let i = 0;
+      while (!s.wartet && i++ < 400) s.tick(0.05, 'warten', (t += 0.05));
+      if (s.wartet) wartete++;
+      s.eingabe(n.midi, t, { quelle: 'midi' });
+    }
+    return { ok: s.fertig && s.fehler === 0 && wartete === entchen.noten.length, detail: `${s.schritte.length} Schritte, ${wartete}× an der Linie gewartet, fertig: ${s.fertig}` };
+  });
+
+  await pruefe('Zu früh gespielt (Note noch weit oben) zählt nicht', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    const r1 = s.eingabe(60, 0, { quelle: 'midi' });
+    s.tick(VORLAUF - 0.3, 'warten', 1.7);
+    const r2 = s.eingabe(60, 1.7, { quelle: 'midi' });
+    return { ok: r1.art === 'zufrueh' && r2.art === 'weiter' && s.fehler === 0, detail: `2 s vorher: ${r1.art}, 0,3 s vorher: ${r2.art}` };
+  });
+
+  await pruefe('Akkord: erst wenn alle Töne gedrückt sind, geht es weiter', () => {
+    const { lied } = leseNotation('R: C4+E4+G4 D4');
+    const s = new Spiel(bereiteVor(lied), ['ueben']);
+    s.tick(VORLAUF, 'warten', 0);
+    s.eingabe(60, 1, { quelle: 'midi' });
+    s.eingabe(64, 1.01, { quelle: 'midi' });
+    const vorher = s.schritt;
+    s.eingabe(67, 1.02, { quelle: 'midi' });
+    return { ok: vorher === 0 && s.schritt === 1, detail: `nach 2 Tönen Schritt ${vorher + 1}, nach 3 Tönen Schritt ${s.schritt + 1}` };
+  });
+
+  await pruefe('Hand wählen: linke Hand nur anzeigen, ihre Töne sind kein Fehler', () => {
+    const s = new Spiel(freude, ['ueben', 'zeigen']);
+    s.tick(VORLAUF, 'warten', 0);
+    const r = s.eingabe(48, 1, { quelle: 'midi' }); // C3 der linken Hand
+    const nurRechts = s.schritte.every((st) => st.noten.every((n) => n.spur === 0));
+    return { ok: r.art === 'begleitung' && s.fehler === 0 && nurRechts, detail: `Antwort ${r.art}, ${s.schritte.length} Schritte nur rechte Hand` };
+  });
+
+  await pruefe('Stelle finden: woanders weiterspielen springt dorthin', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    // Spieler fängt bei „G | F F F F“ (Schritt 16) an statt am Anfang
+    const ab = 15;
+    let t = 0, sprung = null;
+    for (let k = ab; k < ab + 5; k++) {
+      const r = s.eingabe([...s.schritte[k].midis][0], (t += 0.5), { quelle: 'midi' });
+      if (r.sprung) sprung = r.sprung;
+    }
+    // nach vier passenden Tönen springt es, der fünfte zählt schon richtig
+    return { ok: sprung && sprung.schritt === ab + 4 && s.schritt === ab + 5 && s.fehler === 0, detail: sprung ? `gesprungen zu Schritt ${sprung.schritt + 1} (Takt ${sprung.takt}), Fehler danach ${s.fehler}` : `kein Sprung, Schritt ${s.schritt + 1}` };
+  });
+
+  await pruefe('Stand merken: Sprung zu Takt und Liedzeit', () => {
+    const s = new Spiel(clair, ['ueben', 'ueben']);
+    s.springeZuTakt(23);
+    const takt = s.takt;
+    const t = s.aktuell.t;
+    const s2 = new Spiel(clair, ['ueben', 'zeigen']);
+    s2.springeZuZeit(t);
+    return { ok: takt === 23 && s2.takt === 23 && s2.aktuell.t >= t - 1e-6, detail: `Takt ${takt} → anderes Handsetup weiter bei Takt ${s2.takt}` };
+  });
+
+  // ---------- Tonerkennung ----------
+  await pruefe('Mikrofon: Stille mit Rauschen ergibt keine Töne', () => {
+    const audio = klavier(SR, [], 10, { rauschen: 0.003, brumm: 0.002 });
+    const h = new Hoerer(SR);
+    const ev = hoereAb(h, audio, SR);
+    return { ok: ev.length === 0, detail: `${ev.length} Anschläge in 10 s Rauschen + Netzbrummen` };
+  });
+
+  await pruefe('Mikrofon: C-Dur-Tonleiter C4–C5', () => {
+    const r = hoerTest(folge([60, 62, 64, 65, 67, 69, 71, 72]));
+    return { ok: r.verpasst.length === 0 && r.doppelt.length === 0, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: alle Halbtöne C3–C6 nacheinander', () => {
+    const midis = [];
+    for (let m = 48; m <= 84; m++) midis.push(m);
+    const r = hoerTest(folge(midis, { abstand: 0.45, dauer: 0.4 }));
+    return { ok: r.verpasst.length <= 1 && r.doppelt.length === 0 && r.unerklaert.length <= 2, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: tiefe Töne C1–B2 (Bass ist am Mikrofon am schwierigsten)', () => {
+    const midis = [];
+    for (let m = 24; m < 48; m++) midis.push(m);
+    const r = hoerTest(folge(midis, { abstand: 0.55, dauer: 0.5 }));
+    return { ok: r.verpasst.length <= 4 && r.unerklaert.length <= 6, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: hohe Töne C6–C8', () => {
+    const midis = [];
+    for (let m = 84; m <= 108; m += 1) midis.push(m);
+    const r = hoerTest(folge(midis, { abstand: 0.4, dauer: 0.35 }));
+    return { ok: r.verpasst.length <= 2 && r.doppelt.length === 0, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: gleicher Ton 8× hintereinander (alle 0,35 s, kurz abgesetzt)', () => {
+    const r = hoerTest(folge(Array(8).fill(64), { abstand: 0.35, dauer: 0.25 }));
+    return { ok: r.verpasst.length === 0 && r.treffer === 8, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: gleicher Ton 8×, fast ohne Absetzen (10 ms) – bekannte Grenze, mindestens 3', () => {
+    const r = hoerTest(folge(Array(8).fill(64), { abstand: 0.35, dauer: 0.34 }));
+    return { ok: r.treffer >= 3, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: gleicher Ton mit Pedal (klingt weiter) 4× alle 0,6 s', () => {
+    const noten = [0, 1, 2, 3].map((i) => ({ midi: 67, t: 1 + i * 0.6, d: 3, vel: 90 }));
+    const r = hoerTest(noten);
+    return { ok: r.treffer >= 3, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: lang gehaltener Ton wird nur einmal erkannt', () => {
+    const r = hoerTest([{ midi: 57, t: 1, d: 6, vel: 100 }, { midi: 69, t: 1.5, d: 5, vel: 70 }]);
+    const a = r.extraEcht.filter((e) => e.midi === 57 || e.midi === 69).length;
+    return { ok: r.verpasst.length === 0 && a === 0, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: leise Töne (pp)', () => {
+    const r = hoerTest(folge([60, 64, 67, 72, 67, 64, 60], { vel: 30 }), { rauschen: 0.0008 });
+    return { ok: r.verpasst.length <= 1, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: Akkorde (Dreiklänge)', () => {
+    const akk = [[60, 64, 67], [65, 69, 72], [55, 59, 62, 67], [57, 60, 64]];
+    const noten = [];
+    akk.forEach((a, i) => a.forEach((m, j) => noten.push({ midi: m, t: 1 + i * 1.0 + j * 0.01, d: 0.9, vel: 85 })));
+    const r = hoerTest(noten);
+    return { ok: r.verpasst.length <= 2, detail: bericht(r) };
+  });
+
+  await pruefe('Mikrofon: 44,1 kHz statt 48 kHz', () => {
+    const r = hoerTest(folge([60, 62, 64, 65, 67, 67, 69, 69]), { sr: 44100 });
+    return { ok: r.verpasst.length === 0 && r.doppelt.length === 0, detail: bericht(r) };
+  });
+
+  // ---------- Spiel mit Mikrofon ----------
+  await pruefe('Spiel + Mikrofon: Entchen fehlerfrei vorgespielt', () => {
+    const r = simuliere(entchen, ['ueben']);
+    return { ok: !r.zuFrueh.length && !r.nie.length && r.spiel.fertig, detail: simBericht(r) };
+  });
+
+  await pruefe('Spiel + Mikrofon: Ode an die Freude, beide Hände gespielt, nur rechte geübt', () => {
+    const r = simuliere(freude, ['ueben', 'zeigen'], { spielerSpuren: [0, 1] });
+    return { ok: !r.zuFrueh.length && !r.nie.length, detail: simBericht(r) };
+  });
+
+  await pruefe('Spiel + Mikrofon: Ode an die Freude, beide Hände geübt', () => {
+    const r = simuliere(freude, ['ueben', 'ueben']);
+    return { ok: !r.zuFrueh.length && r.nie.length <= 1, detail: simBericht(r) };
+  });
+
+  await pruefe('Spiel + Mikrofon: falscher Ton, danach weitergespielt → Stelle wird gefunden', () => {
+    const r = simuliere(entchen, ['ueben'], { ersetze: { schritt: 4, midi: 69 } });
+    const s = r.spruenge[0];
+    return { ok: r.spruenge.length >= 1 && r.spiel.fertig, detail: `${s ? `Sprung bei ${runde(s.t)} s von Schritt ${s.von + 1} nach ${s.nach + 1}` : 'kein Sprung'} · fertig: ${r.spiel.fertig}` };
+  });
+
+  await pruefe('Spiel + Mikrofon: Clair de Lune Takt 1–8, rechte Hand geübt, beide gespielt (60 % Tempo)', () => {
+    const r = simuliere(clair, ['ueben', 'zeigen'], { tempo: 0.6, spielerSpuren: [0, 1], bisZeit: clair.takte[8] });
+    return { ok: !r.zuFrueh.length && r.nie.length <= 2, detail: simBericht(r) };
+  });
+
+  await pruefe('Spiel + Mikrofon: Clair de Lune Takt 1–8, beide Hände geübt (60 % Tempo)', () => {
+    const r = simuliere(clair, ['ueben', 'ueben'], { tempo: 0.6, bisZeit: clair.takte[8] });
+    return { ok: !r.zuFrueh.length && r.nie.length <= 4, detail: simBericht(r) };
+  });
+
+  const ausschnitt = (von, bis) => {
+    const t0 = clair.takte[von - 1];
+    return bereiteVor({
+      ...clair, dauer: clair.takte[bis] - t0,
+      noten: clair.noten.filter((n) => n.t >= t0 && n.t < clair.takte[bis]).map((n) => ({ ...n, t: n.t - t0 })),
+      takte: clair.takte.slice(von - 1, bis).map((t) => t - t0),
+    });
+  };
+
+  await pruefe('Spiel + Mikrofon, stur nach Noten gespielt: Clair de Lune Takt 15–22 (gleiche Akkorde mit Pedal) – bekannte Grenze', () => {
+    const r = simuliere(ausschnitt(15, 22), ['ueben', 'zeigen'], { tempo: 0.6, spielerSpuren: [0, 1] });
+    return { ok: !r.zuFrueh.length && r.nie.length <= 12, detail: simBericht(r) };
+  });
+
+  const mitspieler = (titel, lied, modi, tempo, maxNochmal) => pruefe(titel, () => {
+    const r = simuliereMitspieler(lied, modi, { tempo });
+    const anteil = r.nochmal / r.spiel.schritte.length;
+    return {
+      ok: r.fertig && anteil <= maxNochmal,
+      detail: `${r.fertig ? 'bis zum Ende gekommen' : `hängt bei Schritt ${r.spiel.schritt + 1}/${r.spiel.schritte.length}`} · ${r.nochmal}× nachgespielt (${Math.round(anteil * 100)} % der Schritte) · ` +
+        `${runde(r.sek, 0)} s statt ${runde(r.ideal, 0)} s · Fehler gezählt: ${r.spiel.fehler}`,
+    };
+  });
+  await mitspieler('Mitspieler folgt dem Bildschirm: Entchen', entchen, ['ueben'], 1, 0.05);
+  await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15);
+  await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 15–26, rechte Hand (60 %)', ausschnitt(15, 26), ['ueben', 'zeigen'], 0.6, 0.25);
+
+  const ok = ergebnisse.filter((e) => e.ok).length;
+  zusammenfassung.textContent = `${ok} / ${ergebnisse.length} bestanden · ${runde((performance.now() - t0) / 1000, 1)} s`;
+  zusammenfassung.className = ok === ergebnisse.length ? 'ok' : 'fehler';
+  window.testErgebnis = { ok, gesamt: ergebnisse.length, ergebnisse };
+}
+
+alle();

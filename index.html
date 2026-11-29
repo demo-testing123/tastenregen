@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tastenregen – Klavier üben mit fallenden Noten</title>
+<meta name="description" content="Lied hochladen, auf dem echten Klavier spielen: Tastenregen hört zu, zeigt fallende Noten und wartet, bis du den richtigen Ton triffst.">
+<meta name="theme-color" content="#0a0f1f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0f1f'/%3E%3Crect x='12' y='8' width='9' height='22' rx='3' fill='%234cc9f0'/%3E%3Crect x='28' y='16' width='9' height='14' rx='3' fill='%23f8961e'/%3E%3Crect x='44' y='4' width='9' height='26' rx='3' fill='%234cc9f0'/%3E%3Crect x='8' y='36' width='48' height='22' rx='3' fill='%23f4f4f6'/%3E%3Crect x='20' y='36' width='6' height='13' fill='%2311131a'/%3E%3Crect x='38' y='36' width='6' height='13' fill='%2311131a'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="bilder/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tastenregen">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="kopf">
+  <div class="marke"><img class="logo" src="bilder/icon-192.png" alt="" width="26" height="26">Tastenregen</div>
+  <button id="btnLieder" class="lied" title="Lied wählen oder hochladen">
+    <span class="lied-titel" id="liedTitel">Lied wählen</span>
+    <span class="lied-unter" id="liedUnter">MIDI-Datei hochladen oder Beispiel nehmen</span>
+  </button>
+  <div class="eingaenge">
+    <button id="btnMikro" class="chip" title="Klavier über das Mikrofon hören">🎤 <span>Mikrofon</span></button>
+    <button id="btnMidi" class="chip" title="Digitalpiano per USB/Bluetooth-MIDI">🎹 <span>MIDI</span></button>
+    <button id="btnVoll" class="chip rund" title="Vollbild" aria-label="Vollbild" hidden>⛶</button>
+    <button id="btnEinst" class="chip rund" title="Einstellungen" aria-label="Einstellungen">⚙</button>
+  </div>
+</header>
+
+<nav class="leiste" aria-label="Steuerung">
+  <div class="gruppe">
+    <button id="btnAnfang" title="Zum Anfang (Pos1)" aria-label="Zum Anfang">⏮</button>
+    <button id="btnZurueck" title="Einen Takt zurück (←)" aria-label="Einen Takt zurück">◀<span class="lang"> Takt</span></button>
+    <button id="btnStart" class="haupt" title="Start / Pause (Leertaste)">▶ Start</button>
+    <button id="btnVor" title="Einen Takt vor (→)" aria-label="Einen Takt vor"><span class="lang">Takt </span>▶</button>
+  </div>
+  <div class="gruppe umschalter" id="modusGruppe" role="radiogroup" aria-label="Modus">
+    <button data-modus="warten" class="an" title="Die Noten bleiben an der Linie stehen, bis du den richtigen Ton spielst">⏳<span class="lang"> Warten</span></button>
+    <button data-modus="anhoeren" title="Das Lied läuft durch und wird vorgespielt">👂<span class="lang"> Anhören</span></button>
+  </div>
+  <div class="gruppe umschalter" id="handGruppe" role="radiogroup" aria-label="Hände">
+    <button data-hand="links" title="Nur die linke Hand üben">Links</button>
+    <button data-hand="beide" class="an" title="Beide Hände üben">Beide</button>
+    <button data-hand="rechts" title="Nur die rechte Hand üben">Rechts</button>
+  </div>
+  <label class="tempo" title="Tempo"><span class="lang">Tempo</span><span class="kurz" aria-hidden="true">⏱</span>
+    <input type="range" id="tempo" min="20" max="150" step="5" value="100" aria-label="Tempo">
+    <output id="tempoWert">100 %</output>
+  </label>
+  <div class="stand" id="taktAnzeige">Takt – / –</div>
+</nav>
+
+<div id="fortschritt" class="fortschritt" title="Klicken, um zu einer Stelle zu springen" role="slider" aria-label="Position im Lied" tabindex="0">
+  <div id="fortschrittBalken"></div>
+</div>
+
+<main id="buehne" class="buehne">
+  <canvas id="leinwand" aria-label="Fallende Noten und Klaviatur"></canvas>
+  <div id="willkommen" class="karte willkommen">
+    <h1>Lied hochladen, losspielen.</h1>
+    <p>Tastenregen hört dir am Klavier zu, zeigt die Noten von oben nach unten und <b>wartet an der Linie</b>, bis du den richtigen Ton triffst. Hörst du auf, bleibt alles stehen – und beim nächsten Mal geht es genau dort weiter.</p>
+    <div class="knoepfe">
+      <button class="haupt" data-beispiel="clair-de-lune">🌙 Clair de Lune</button>
+      <button data-beispiel="entchen">🦆 Alle meine Entchen</button>
+      <button data-beispiel="freude">🎶 Ode an die Freude</button>
+    </div>
+    <label class="hochladen">📂 Eigene MIDI-Datei öffnen<input type="file" id="dateiWillkommen" accept=".mid,.midi,.rmi,.kar,audio/midi,audio/x-midi"></label>
+    <p class="klein">Danach oben auf 🎤 tippen und das Mikrofon erlauben – oder ein Digitalpiano per MIDI anschließen. Ohne Klavier geht es auch mit der Computertastatur (A S D F …) oder per Tippen auf die Tasten. Auf dem Handy: Handy quer aufs Notenpult stellen.</p>
+  </div>
+  <div id="banner" class="karte banner" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</main>
+
+<footer class="fuss">
+  <span id="ziel" class="ziel">Als Nächstes: –</span>
+  <span class="hoer">
+    <span id="gehoert">Gehört: –</span>
+    <span class="pegel" title="Mikrofonpegel"><span id="pegelBalken"></span></span>
+  </span>
+  <span id="fehlerAnzeige">Fehler: 0</span>
+</footer>
+
+<dialog id="dlgLieder" class="dialog">
+  <form method="dialog" class="dialog-kopf"><h2>Lied wählen</h2><button class="schliessen" aria-label="Schließen">✕</button></form>
+  <div class="ablage" id="ablage">
+    <label class="hochladen gross">📂 MIDI-Datei öffnen<input type="file" id="datei" accept=".mid,.midi,.rmi,.kar,audio/midi,audio/x-midi"></label>
+    <span>oder hierher ziehen · bleibt in diesem Browser gespeichert</span>
+  </div>
+  <h3>Beispiele</h3>
+  <ul id="listeEingebaut" class="liederliste"></ul>
+  <h3 id="ueberEigene">Deine Lieder</h3>
+  <ul id="listeEigene" class="liederliste"></ul>
+  <details class="eintippen">
+    <summary>✏️ Noten selbst eintippen</summary>
+    <p class="klein">Eine Zeile je Hand: <code>R:</code> rechts, <code>L:</code> links. Noten mit Oktave (C4 = mittleres C), <b>H</b> = h, <b>B</b> = b, Fis/Es oder F#/Eb. Dauer in Schlägen mit Doppelpunkt (<code>G:2</code>), Akkord mit Plus (<code>C4+E4+G4</code>), Pause <code>-</code>. Striche <code>|</code> sind nur zur Übersicht.</p>
+    <textarea id="textNoten" rows="6" spellcheck="false">Titel: Mein Lied
+Tempo: 90
+Takt: 4/4
+R: C4 E G E | F:2 D:2 | C E G C5 | C:4
+L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
+    <div class="zeile"><span id="textFehler" class="fehlertext"></span><button id="btnText" class="haupt">Übernehmen</button></div>
+  </details>
+</dialog>
+
+<dialog id="dlgEinst" class="dialog">
+  <form method="dialog" class="dialog-kopf"><h2>Einstellungen</h2><button class="schliessen" aria-label="Schließen">✕</button></form>
+  <div class="einst">
+    <label>Empfindlichkeit Mikrofon
+      <span class="zeile"><input type="range" id="empf" min="1" max="10" step="1" value="5"><output id="empfWert">5</output></span>
+      <small>Höher, wenn leise Töne nicht erkannt werden. Niedriger, wenn Geräusche als Töne zählen.</small>
+    </label>
+    <label>Notennamen
+      <select id="namen">
+        <option value="de">Deutsch (C D E F G A H)</option>
+        <option value="int">International (C D E F G A B)</option>
+        <option value="aus">Keine</option>
+      </select>
+    </label>
+    <label>Sichtweite
+      <span class="zeile"><input type="range" id="sicht" min="2" max="10" step="0.5" value="4"><output id="sichtWert">4 s</output></span>
+      <small>Wie viele Sekunden Noten im Voraus zu sehen sind.</small>
+    </label>
+    <label class="haken"><input type="checkbox" id="stelleFinden" checked> Stelle automatisch finden <small>Spielst du woanders im Lied weiter, springt das Spiel nach vier passenden Tönen dorthin.</small></label>
+    <label class="haken"><input type="checkbox" id="nachsichtig" checked> Akkorde nachsichtig (Mikrofon) <small>Nach kurzer Zeit reicht die Hälfte der Akkordtöne.</small></label>
+    <label class="haken"><input type="checkbox" id="begleitung"> Andere Hand vorspielen <small>Die nicht geübte Hand erklingt aus dem Lautsprecher. Mit Mikrofon besser Kopfhörer nutzen.</small></label>
+    <label class="haken"><input type="checkbox" id="tastenklang" checked> Klang bei Computertastatur und Maus</label>
+    <div class="hilfe">
+      <b>Tastatur:</b> <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>G</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd> = weiße Tasten ab C, <kbd>W</kbd><kbd>E</kbd><kbd>T</kbd><kbd>Z</kbd><kbd>U</kbd> = schwarze, <kbd>Y</kbd>/<kbd>X</kbd> Oktave tiefer/höher (<span id="oktavAnzeige">C4</span>).<br>
+      <kbd>Leertaste</kbd> Start/Pause · <kbd>←</kbd><kbd>→</kbd> Takt · <kbd>Pos1</kbd> Anfang
+    </div>
+    <p class="klein"><a href="test.html">Prüfseite</a> · Clair de Lune: <a href="https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778" target="_blank" rel="noopener">Mutopia Project</a>, gemeinfrei</p>
+  </div>
+</dialog>
+
+<dialog id="dlgFertig" class="dialog klein-dialog">
+  <h2>Geschafft! 🎉</h2>
+  <p id="fertigText"></p>
+  <form method="dialog" class="knoepfe">
+    <button value="nochmal" class="haupt">Nochmal</button>
+    <button value="lieder">Anderes Lied</button>
+  </form>
+</dialog>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
