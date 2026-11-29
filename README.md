@@ -37,7 +37,15 @@ Am Mikrofon lassen sich Oktaven kaum unterscheiden. Darum reicht dort bei Akkord
 
 **Handy-Mikrofone** regeln die Lautstärke oft selbst nach, auch wenn die Seite das abschalten möchte. Tastenregen misst deshalb alle Töne relativ zum Grundpegel des Spektrums. Lauter- oder Leiserdrehen ändert daran nichts. Sprechstimmen werden an der gleitenden Tonhöhe erkannt: Eine Klaviersaite hält ihre Tonhöhe auf wenige Cent genau. Der **Mikrofon-Check** in den Einstellungen zeigt, ob das Gerät den Ton bearbeitet, und warnt bei Übersteuerung. Am besten steht das Handy 0,5–1 m vom Klavier entfernt.
 
-**Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Eine Stimme mit zufällig flacher Tonhöhe kann vereinzelt als Ton durchgehen. Der Fehlerzähler ist am Mikrofon nur ungefähr und zählt nur, während man gerade spielt. Am zuverlässigsten ist ein Digitalpiano per MIDI.
+**Nur Klavier hören** (Einstellung, an): Gezählt wird nur, was wie ein Klavier klingt:
+
+- ein Anschlag mit Hammergeräusch,
+- mehrere klare Obertöne,
+- ein Ton, der nach 0,1 s noch klingt (Klopfen, Tippen und Schritte sind dann vorbei).
+
+Tastenregen weiß, welche Töne im Lied gerade dran sind. Andere Töne müssen doppelt so lange stehen und gelten als Oberton, wenn eine klingende tiefere Taste sie erklärt. Ist diese Taste selbst nicht im Lied, ist die Quelle eine Stimme oder Geschirr. Aus den Treffern lernt Tastenregen, wie laut dein Klavier am Mikrofon ankommt, und merkt sich das. Deutlich leisere Geräusche aus dem Raum werden ignoriert. „Neu einpegeln“ vergisst den gelernten Pegel, zum Beispiel wenn das Handy woanders steht. Ein Ton übers Mikrofon startet das Spiel nur, wenn er gerade dran ist.
+
+**Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Eine Stimme mit zufällig flacher Tonhöhe kann vereinzelt als Ton durchgehen, vor allem bevor der Klavierpegel gelernt ist. Wer sehr leise spielt, schaltet „Nur Klavier hören“ eventuell aus. Der Fehlerzähler ist am Mikrofon nur ungefähr und zählt nur, während man gerade spielt. Am zuverlässigsten ist ein Digitalpiano per MIDI.
 
 Die Prüfseite [`test.html`](test.html) testet Notenleser, Spiellogik und die Tonerkennung mit künstlich erzeugten Klaviertönen. Darunter ist ein simulierter Mitspieler, der Clair de Lune mit beiden Händen spielt, während das Spiel die rechte Hand abfragt. Ein echtes Klavier im Raum klingt anders als diese Simulation.
 

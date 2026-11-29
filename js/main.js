@@ -12,7 +12,7 @@ const jetztSek = () => performance.now() / 1000;
 
 // ---------- Einstellungen ----------
 const STANDARD = {
-  empf: 5, namen: 'de', sicht: 4, stelleFinden: true, nachsichtig: true,
+  empf: 5, namen: 'de', sicht: 4, stelleFinden: true, nachsichtig: true, nurKlavier: true,
   begleitung: false, tastenklang: true, tempo: 100, modus: 'warten', oktave: 4, midi: false,
 };
 let einst = { ...STANDARD };
@@ -420,9 +420,15 @@ function eingabe(midi, quelle, extra = {}) {
   const jetzt = jetztSek();
   if (quelle !== 'mikro' || (!extra.oberton && extra.deutlich !== false)) gehoert.push({ midi, t: jetzt });
   if (einst.modus === 'anhoeren') { leuchte(midi, '#9aa5c4'); return; }
-  if (!laeuft && !spiel.fertig) starte();
+  if (!laeuft && !spiel.fertig) {
+    // Mikrofon: Nur ein Ton, der gerade dran ist, startet das Spiel – kein Geräusch im Raum.
+    if (quelle === 'mikro' && !spiel.aktuell?.midis.has(midi)) return;
+    starte();
+  }
   const vor = spiel.schritt;
   const r = spiel.eingabe(midi, jetzt, { quelle, ...extra });
+  // Treffer übers Mikrofon: So laut kommt dein Klavier an – daran misst der Hörer Geräusche.
+  if (quelle === 'mikro' && mikro && (r.art === 'weiter' || r.art === 'teil') && !extra.oberton) lerneKlavier(extra.wert);
   if (r.art === 'weiter' || r.art === 'teil') leuchte(midi, FARBEN.richtig);
   else if (r.art === 'falsch') leuchte(midi, FARBEN.falsch, 0.45);
   else if (quelle !== 'mikro') leuchte(midi, '#9aa5c4');
@@ -452,8 +458,9 @@ async function mikroUmschalten() {
     const ctx = klang.bereit();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const quelle = ctx.createMediaStreamSource(stream);
-    const hoerer = new Hoerer(ctx.sampleRate);
-    hoerer.setzeEmpfindlichkeit(einst.empf);
+    const spur = stream.getAudioTracks()[0];
+    const geraet = spur?.getSettings ? spur.getSettings() : {};
+    const hoerer = neuerHoerer(ctx.sampleRate, geraet);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = hoerer.fenster;
     analyser.smoothingTimeConstant = 0;
@@ -466,12 +473,12 @@ async function mikroUmschalten() {
       let spitze = 0;
       for (let i = buf.length - neu; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > spitze) spitze = a; }
       if (spitze > 0.98) mikro.zuLaut = jetztSek();
+      // Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger.
+      mikro.hoerer.erwartet = einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null;
       const ev = mikro.hoerer.verarbeite(buf, jetztSek());
-      for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+      for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
     }, 25);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
-    const spur = stream.getAudioTracks()[0];
-    const geraet = spur?.getSettings ? spur.getSettings() : {};
     mikro = { ctx, stream, quelle, analyser, hoerer, timer, geraet, name: spur?.label || '', zuLaut: -Infinity };
     // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
     stream.getAudioTracks()[0]?.addEventListener('ended', () => {
@@ -492,6 +499,30 @@ async function mikroUmschalten() {
   }
 }
 
+// Wie laut das Klavier am Mikrofon ankommt, wird gelernt und gemerkt (gleicher Platz fürs Handy).
+const KLAVIER_SPEICHER = 'tastenregen.klavierpegel';
+function neuerHoerer(sampleRate, geraet) {
+  const h = new Hoerer(sampleRate);
+  h.setzeEmpfindlichkeit(einst.empf);
+  h.nurKlavier = einst.nurKlavier;
+  // Regelt das Gerät die Lautstärke selbst, zählt der Abstand zum Rauschen statt des Pegels.
+  h.pegelArt = geraet?.autoGainControl === true ? 'relativ' : 'absolut';
+  try {
+    const g = JSON.parse(localStorage.getItem(KLAVIER_SPEICHER));
+    if (g && g.art === h.pegelArt && g.sr === sampleRate) h.setzeKlavier(g.liste);
+  } catch { /* nichts gemerkt */ }
+  return h;
+}
+let klavierGemerkt = 0;
+function lerneKlavier(wert) {
+  const h = mikro.hoerer;
+  h.lerneKlavier(wert);
+  if (jetztSek() - klavierGemerkt > 5) {
+    klavierGemerkt = jetztSek();
+    localStorage.setItem(KLAVIER_SPEICHER, JSON.stringify({ art: h.pegelArt, sr: mikro.ctx.sampleRate, liste: h.klavierListe }));
+  }
+}
+
 // Mikrofon-Check in den Einstellungen
 function zeigeMikroCheck() {
   const info = $('mikroInfo');
@@ -508,6 +539,12 @@ function zeigeMikroCheck() {
   if (ns) ul.append(zeile(ns, g.noiseSuppression ? 'warn' : 'gut'));
   if (g.autoGainControl === undefined && g.noiseSuppression === undefined) ul.append(zeile('Dein Browser verrät nicht, ob er den Ton bearbeitet.'));
   if (jetztSek() - mikro.zuLaut < 3) ul.append(zeile('Zu laut – das Mikrofon übersteuert. Handy weiter weg stellen.', 'warn'));
+  if (einst.nurKlavier) {
+    const n = mikro.hoerer.klavierListe.length;
+    ul.append(n >= 3
+      ? zeile(`Klavier gelernt (${n} Töne) – deutlich leisere Geräusche werden ignoriert`, 'gut')
+      : zeile('Klavier noch nicht gelernt – spiel ein paar Töne aus dem Lied'));
+  }
   info.replaceChildren(ul);
 }
 setInterval(() => {
@@ -532,10 +569,9 @@ setInterval(() => {
 
 $('btnEinpegeln').onclick = () => {
   if (!mikro) return;
-  const h = new Hoerer(mikro.ctx.sampleRate);
-  h.setzeEmpfindlichkeit(einst.empf);
-  mikro.hoerer = h;
-  toast('Neu einpegeln – bitte 2 Sekunden still sein …', 2500);
+  localStorage.removeItem(KLAVIER_SPEICHER);
+  mikro.hoerer = neuerHoerer(mikro.ctx.sampleRate, mikro.geraet);
+  toast('Neu einpegeln – bitte 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen.', 4000);
 };
 
 // MIDI
@@ -742,6 +778,7 @@ function bindeEinst() {
   h('stelleFinden', 'stelleFinden', () => { if (spiel) spiel.stelleFinden = einst.stelleFinden; });
   h('nachsichtig', 'nachsichtig', () => { if (spiel) spiel.nachsichtig = einst.nachsichtig && !!mikro; });
   h('begleitung', 'begleitung');
+  h('nurKlavier', 'nurKlavier', () => { if (mikro) mikro.hoerer.nurKlavier = einst.nurKlavier; zeigeMikroCheck(); });
   h('tastenklang', 'tastenklang');
   $('oktavAnzeige').textContent = 'C' + einst.oktave;
 }

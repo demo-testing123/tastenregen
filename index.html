@@ -115,12 +115,13 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
         <span class="pegel gross" title="Mikrofonpegel"><span id="pegelCheck"></span></span>
         <button id="btnEinpegeln" type="button" disabled>Neu einpegeln</button>
       </div>
-      <small>Tipps: Handy 0,5–1 m vom Klavier entfernt hinstellen, nicht auf den Deckel legen. Beim Einpegeln 2 Sekunden still sein.</small>
+      <small>Tipps: Handy 0,5–1 m vom Klavier entfernt hinstellen, nicht auf den Deckel legen. Beim Einpegeln 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen – daran lernt Tastenregen, wie laut dein Klavier ist.</small>
     </section>
     <label>Empfindlichkeit Mikrofon
       <span class="zeile"><input type="range" id="empf" min="1" max="10" step="1" value="5"><output id="empfWert">5</output></span>
       <small>Höher, wenn leise Töne nicht erkannt werden. Niedriger, wenn Geräusche oder Stimmen als Töne zählen.</small>
     </label>
+    <label class="haken"><input type="checkbox" id="nurKlavier" checked> Nur Klavier hören (Mikrofon) <small>Zählt nur Töne mit Anschlag, die weiterklingen und so laut sind wie dein Klavier. Sprechen, Summen, Klopfen und Geschirr werden ignoriert. Ausschalten, falls sehr leise gespielte Töne fehlen.</small></label>
     <label>Notennamen
       <select id="namen">
         <option value="de">Deutsch (C D E F G A H)</option>

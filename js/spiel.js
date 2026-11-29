@@ -217,6 +217,26 @@ export class Spiel {
     return lo;
   }
 
+  /**
+   * Mikrofon: Welche Töne darf man jetzt spielen? Der aktuelle Schritt und die
+   * Noten kurz davor und danach (beide Hände). Alles andere prüft die
+   * Tonerkennung strenger – so lösen Geräusche und Obertöne kaum etwas aus.
+   */
+  erwarteteToene(vorSek = 1.2, nachSek = 0.6) {
+    const set = new Set(this.aktuell ? this.aktuell.midis : []);
+    const noten = this.lied.noten;
+    const tempo = Math.max(0.2, this.tempo);
+    const von = this.zeit - nachSek * tempo;
+    const bis = Math.max(this.zeit, this.aktuell ? this.aktuell.t : -Infinity) + vorSek * tempo;
+    for (let i = this.notenAb(von); i < noten.length; i++) {
+      const n = noten[i];
+      if (n.t > bis) break;
+      // auch gehaltene Töne (Bass mit Pedal): Ihre Obertöne sind kein Geräusch
+      if ((n.t >= von || n.t + Math.min(n.d, 3) >= this.zeit) && this.modi[n.spur] !== 'aus') set.add(n.midi);
+    }
+    return set;
+  }
+
   /** Andere Hand (nur angezeigt) gerade dran? Dann ist das kein Fehler. */
   gehoertZurBegleitung(midi, fenster = 1.2) {
     const noten = this.lied.noten;

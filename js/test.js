@@ -4,7 +4,7 @@ import { leseMidi, midiZuLied } from './midi.js';
 import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
 import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
-import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme } from './testklang.js';
+import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme, summen, geraeusche, mische } from './testklang.js';
 
 const ergebnisse = [];
 const ausgabe = document.getElementById('ausgabe');
@@ -67,7 +67,14 @@ function bericht(r) {
  * „Mikrofon“ zu und wartet. Prüft, dass kein Schritt zu früh weitergeht
  * und keiner hängen bleibt.
  */
-function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infinity, ersetze = null, seed = 5, empf = 5, sr = SR } = {}) {
+// Wie main.js: Ereignis ans Spiel geben; aus Treffern lernt der Hörer, wie laut das Klavier ist.
+function gibWeiter(h, spiel, e, t) {
+  const r = spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+  if ((r.art === 'weiter' || r.art === 'teil') && h.lerneKlavier) h.lerneKlavier(e.wert);
+  return r;
+}
+
+function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infinity, ersetze = null, seed = 5, empf = 5, sr = SR, echt = false } = {}) {
   const spiel = new Spiel(lied, modi);
   spiel.tempo = tempo;
   const s0 = spiel.schritte[0].t;
@@ -84,7 +91,7 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
   }
   const letzterSchritt = spiel.indexAb(bisZeit) - 1;
   const gesamt = Math.max(...gespielt.map((n) => n.t + n.d)) + 1.5;
-  const audio = klavier(sr, gespielt, gesamt, { seed });
+  const audio = klavier(sr, gespielt, gesamt, { seed, echt });
   const h = new Hoerer(sr);
   h.setzeEmpfindlichkeit(empf);
   const N = h.fenster;
@@ -98,9 +105,10 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
     const anfang = ende - N;
     if (anfang >= 0) buf.set(audio.subarray(anfang, ende));
     else { buf.fill(0, 0, -anfang); buf.set(audio.subarray(0, ende), -anfang); }
+    h.erwartet = spiel.erwarteteToene();
     for (const e of h.verarbeite(buf, t)) {
       const vor = spiel.schritt;
-      const r = spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+      const r = gibWeiter(h, spiel, e, t);
       if (r.art === 'falsch') fehlerEreignisse++;
       if (r.sprung) spruenge.push({ t, nach: r.sprung.schritt, von: vor });
       else for (let k = vor; k < spiel.schritt; k++) vorrueck[k] = t;
@@ -128,13 +136,15 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
  * Spiel nach einem Versuch weiter auf denselben Schritt, spielt er ihn nochmal.
  * Gemessen wird, ob das Lied zu Ende kommt und wie oft nachgespielt werden musste.
  */
-function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400, handy = false, rauschen = 0.0005 } = {}) {
+function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400, handy = false, rauschen = 0.0005, echt = false, stoerung = null } = {}) {
   const spiel = new Spiel(lied, modi);
   spiel.tempo = tempo;
   const h = new Hoerer(sr);
   const rnd = zufall(seed);
   const audio = new Float32Array(Math.ceil(maxSek * sr));
   for (let i = 0; i < audio.length; i++) audio[i] = rauschen * (rnd() * 2 - 1);
+  // Geräusche im Raum, während gespielt wird
+  if (stoerung) for (let i = 0; i < Math.min(audio.length, stoerung.length); i++) audio[i] += stoerung[i];
   // Handy: was der Hörer bekommt, läuft vorher durch die Pegelregelung
   const agc = handy ? new Pegelregelung(sr) : null;
   const aufnahme = handy ? new Float32Array(audio.length) : audio;
@@ -144,7 +154,7 @@ function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktio
   const naechste = noten.map((n, i) => { for (let j = i + 1; j < noten.length; j++) if (noten[j].midi === n.midi) return noten[j].t; return Infinity; });
   const spiele = (n, i, jetzt, faktor = 1) => {
     const d = Math.min(Math.min(n.d, 4), naechste[i] - n.t - 0.08 * tempo) / tempo;
-    klavierNote(audio, sr, { midi: n.midi, t: jetzt + reaktion, d: Math.max(0.08, d * faktor), vel: n.vel ?? 90 }, rnd);
+    klavierNote(audio, sr, { midi: n.midi, t: jetzt + reaktion, d: Math.max(0.08, d * faktor), vel: n.vel ?? 90 }, rnd, 0.2, { echt });
   };
   const N = h.fenster;
   const buf = new Float32Array(N);
@@ -172,7 +182,8 @@ function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktio
     const ende = Math.round(t * sr);
     if (agc) { agc.verarbeite(audio, aufnahme, geregeltBis, ende); geregeltBis = ende; }
     buf.set(aufnahme.subarray(ende - N, ende));
-    for (const e of h.verarbeite(buf, t)) spiel.eingabe(e.midi, t, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
+    h.erwartet = spiel.erwarteteToene();
+    for (const e of h.verarbeite(buf, t)) gibWeiter(h, spiel, e, t);
     spiel.tick(hop * tempo, 'warten', t);
     if (spiel.fertig) break;
   }
@@ -510,20 +521,31 @@ async function alle() {
     return { ok: r.verpasst.length === 0 && r.doppelt.length === 0 && r.unerklaert.length <= 1, detail: bericht(r) };
   });
 
+  /**
+   * Ein Spiel (Entchen) wartet an der ersten Note und hört zu – wie im Browser:
+   * Es sagt dem Hörer, welche Töne dran sind, und lernt aus Treffern den Klavierpegel.
+   * gezeigt: was unter „Gehört“ erscheinen würde (ab `ab` Sekunden).
+   */
+  const wartendHoeren = (audio, { ab = 0 } = {}) => {
+    const s = new Spiel(entchen, ['ueben']);
+    s.tempo = 1;
+    s.tick(VORLAUF, 'warten', 0);
+    const h = new Hoerer(SR);
+    const gezeigt = [];
+    let schrittAb = 0;
+    hoereAb(h, audio, SR, {
+      vorher: (t) => { s.tick(0.025, 'warten', t); h.erwartet = s.erwarteteToene(); if (t <= ab) schrittAb = s.schritt; },
+      danach: (e, t) => { if (!e.oberton && e.deutlich && t > ab) gezeigt.push(e.midi); gibWeiter(h, s, e, t); },
+    });
+    return { gezeigt, schritt: s.schritt, weiter: s.schritt - schrittAb, fehler: s.fehler, h };
+  };
+  const wartBericht = (r, was) => `${r.gezeigt.length} Töne unter „Gehört“${r.gezeigt.length ? ' (' + namen(r.gezeigt.slice(0, 10)) + (r.gezeigt.length > 10 ? ' …' : '') + ')' : ''} bei ${was} · wartendes Spiel ging ${r.weiter}× weiter · ${r.fehler} Fehler gezählt`;
+
   const sprechTest = (titel, opt) => pruefe(titel, () => {
     let a = stimme(SR, 12, opt);
     if (opt.handy) a = mitPegelregelung(a, SR);
-    const h = new Hoerer(SR);
-    const ev = hoereAb(h, a, SR).filter((e) => !e.oberton && e.deutlich);
-    // Wie oft würde ein wartendes Spiel (Entchen, erste Note C4) dadurch weitergehen?
-    const s = new Spiel(entchen, ['ueben']);
-    s.tempo = 1;
-    let t = 0;
-    for (const e of hoereAb(new Hoerer(SR), a, SR)) {
-      while (t < e.t) { s.tick(0.025, 'warten', t); t += 0.025; }
-      s.eingabe(e.midi, e.t + 0.05, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
-    }
-    return { ok: s.schritt <= 1, detail: `${ev.length} deutliche Töne in 12 s Sprechen · wartendes Spiel ging ${s.schritt}× weiter · ${s.fehler} Fehler gezählt` };
+    const r = wartendHoeren(a);
+    return { ok: r.schritt <= 1 && r.gezeigt.length <= (opt.grenze ?? 3), detail: wartBericht(r, '12 s Sprechen') };
   });
   await sprechTest('Handy: jemand spricht im Raum (kein Klavier)', { handy: false });
   await sprechTest('Handy: jemand spricht, mit Pegelregelung', { handy: true, pegel: 0.05 });
@@ -538,8 +560,47 @@ async function alle() {
     return { ok: s.schritt === 0 && s.fehler <= 1, detail: `${n} Anschläge erkannt · Schritt ${s.schritt} · ${s.fehler} Fehler` };
   });
 
+  // ---------- Nur Klavier: Nebengeräusche ignorieren ----------
+  await pruefe('Nur Klavier: Tippen, Klopfen, Geschirr, Schritte, Rascheln (20 s), Spiel wartet', () => {
+    const r = wartendHoeren(geraeusche(SR, 20));
+    return { ok: r.weiter === 0 && r.gezeigt.length <= 2 && r.fehler === 0, detail: wartBericht(r, 'Geräuschen') };
+  });
+  await pruefe('Nur Klavier: Summen und Pfeifen (20 s), Spiel wartet', () => {
+    const r = wartendHoeren(summen(SR, 20));
+    return { ok: r.weiter === 0 && r.gezeigt.length <= 2 && r.fehler === 0, detail: wartBericht(r, 'Summen/Pfeifen') };
+  });
+  await pruefe('Nur Klavier: Sprechen mit fast gerader Tonhöhe und harten Konsonanten (20 s)', () => {
+    const r = wartendHoeren(stimme(SR, 20, { flach: true, seed: 17 }));
+    return { ok: r.weiter <= 1 && r.gezeigt.length <= 3 && r.fehler === 0, detail: wartBericht(r, 'Sprechen') };
+  });
+  await pruefe('Nur Klavier: erst 4 Töne Klavier, danach Gespräch und Geräusche aus dem Raum (leiser)', () => {
+    const noten = entchen.noten.slice(0, 4).map((n, i) => ({ midi: n.midi, t: 2.3 + i * 0.6, d: 0.5, vel: 80 }));
+    const klav = klavier(SR, noten, 22, { seed: 4 });
+    const raum = mische(stimme(SR, 22, { flach: true, seed: 5, pegel: 0.02 }), geraeusche(SR, 22, { seed: 6, pegel: 0.025 }), summen(SR, 22, { seed: 8, pegel: 0.015 }));
+    for (let i = 0; i < Math.round(5 * SR); i++) raum[i] = 0.0005 * Math.sin(i);
+    const r = wartendHoeren(mische(klav, raum), { ab: 5 });
+    return { ok: r.schritt === 4 && r.weiter === 0 && r.gezeigt.length <= 1, detail: `Klavier: ${r.schritt - r.weiter} von 4 erkannt, Pegel gelernt: ${r.h.klavier != null ? runde(r.h.klavier, 0) + ' dB' : 'nein'} · danach ` + wartBericht(r, 'Gespräch/Geräuschen') };
+  });
+  await pruefe('Echter Klavierklang (kräftige Obertöne, Handy-Mikrofon): ein Ton ergibt einen Ton', () => {
+    const midis = [];
+    for (let m = 36; m <= 84; m += 2) midis.push(m);
+    const noten = folge(midis, { abstand: 0.9, dauer: 0.8 });
+    const audio = klavier(SR, noten, noten[noten.length - 1].t + 2, { echt: true, seed: 12 });
+    const h = new Hoerer(SR);
+    // wie ein wartendes Spiel: erwartet wird nur die Note, die gerade dran ist
+    const ev = hoereAb(h, audio, SR, { vorher: (t) => { h.erwartet = new Set(noten.filter((n) => n.t > t - 0.6 && n.t < t + 0.5).map((n) => n.midi)); } });
+    const r = vergleiche(noten, ev);
+    return { ok: r.verpasst.length <= 2 && r.extraEcht.length <= 3, detail: bericht(r) };
+  });
+
   await mitspieler('Handy (Pegelregelung): Mitspieler Entchen', entchen, ['ueben'], 1, 0.05, { handy: true });
   await mitspieler('Handy (Pegelregelung): Mitspieler Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { handy: true });
+
+  await mitspieler('Nur Klavier: Mitspieler mit echtem Klavierklang, Clair de Lune Takt 1–14 (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { echt: true });
+  // Das Gespräch überdeckt einzelne Töne – das passiert auch ohne Klavier-Filter (dann nachspielen)
+  await mitspieler('Nur Klavier: Mitspieler Entchen, nebenbei Gespräch und Geräusche', entchen, ['ueben'], 1, 0.15, {
+    stoerung: mische(stimme(SR, 60, { flach: true, seed: 31, pegel: 0.03 }), geraeusche(SR, 60, { seed: 32, pegel: 0.04 })), maxSek: 60,
+  });
 
   await mitspieler('Mitspieler folgt dem Bildschirm: Entchen', entchen, ['ueben'], 1, 0.05);
   await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15);
