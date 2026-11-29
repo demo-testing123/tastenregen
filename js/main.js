@@ -70,7 +70,8 @@ function ladeStand(id) {
 }
 
 function speichereStand() {
-  if (!lied || !spiel || !lied.id) return;
+  // Beim Anhören wird nicht geübt – der Übungsstand bleibt, wie er war.
+  if (!lied || !spiel || !lied.id || einst.modus === 'anhoeren') return;
   const s = spiel.aktuell;
   const stand = {
     zeit: s ? s.t : lied.dauer,
@@ -272,9 +273,12 @@ function schritt(now) {
   aktualisiereAnzeige(jetzt);
 }
 
-/** Schmaler Bildschirm: die Klaviatur zeigt den Bereich der nächsten Noten. */
+/**
+ * Schmaler Bildschirm: die Klaviatur zeigt den Bereich der nächsten Noten.
+ * Passt nicht alles hinein, haben die Noten der geübten Hand Vorrang.
+ */
 function folgeNoten() {
-  let lo = 200, hi = -1;
+  let lo = 200, hi = -1, loU = 200, hiU = -1;
   const von = spiel.zeit - 0.3, bis = spiel.zeit + einst.sicht * 0.75;
   const noten = lied.noten;
   let i = 0, j = noten.length;
@@ -284,9 +288,15 @@ function folgeNoten() {
     if (modi[n.spur] === 'aus' || n.t + n.d < von) continue;
     if (n.midi < lo) lo = n.midi;
     if (n.midi > hi) hi = n.midi;
+    if (modi[n.spur] === 'ueben') { if (n.midi < loU) loU = n.midi; if (n.midi > hiU) hiU = n.midi; }
   }
-  for (const n of spiel.aktuell?.noten || []) { lo = Math.min(lo, n.midi); hi = Math.max(hi, n.midi); }
-  if (hi >= lo) leinwand.folge(lo, hi);
+  for (const n of spiel.aktuell?.noten || []) {
+    lo = Math.min(lo, n.midi); hi = Math.max(hi, n.midi);
+    loU = Math.min(loU, n.midi); hiU = Math.max(hiU, n.midi);
+  }
+  if (hi < lo) return;
+  if (hiU >= loU && !leinwand.passt(lo, hi)) leinwand.folge(loU, hiU);
+  else leinwand.folge(lo, hi);
 }
 
 function bild(now) {
@@ -298,11 +308,16 @@ function bild(now) {
 setInterval(() => { if (performance.now() - letzteBildZeit > 250) schritt(performance.now()); }, 120);
 
 function fertig() {
-  fertigGezeigt = true;
   laeuft = false;
+  if (einst.modus === 'anhoeren') {
+    // Zu Ende angehört: zurück an die Stelle, an der man vor dem Anhören war
+    spiel.springeZuZeit(anhoerenAb ?? spiel.schritte[0]?.t ?? 0);
+    aktualisiereKnoepfe();
+    return;
+  }
+  fertigGezeigt = true;
   speichereStand();
   aktualisiereKnoepfe();
-  if (einst.modus === 'anhoeren') return;
   const min = Math.floor(spielSek / 60);
   const sek = Math.round(spielSek % 60);
   $('fertigText').textContent = `„${lied.titel}“ · ${min}:${String(sek).padStart(2, '0')} min gespielt · ${spiel.fehler} ${spiel.fehler === 1 ? 'Fehler' : 'Fehler'}`;
@@ -448,6 +463,10 @@ async function mikroUmschalten() {
       for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t });
     }, 25);
     mikro = { ctx, stream, quelle, analyser, hoerer, timer };
+    // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (mikro?.stream === stream) { mikroUmschalten(); toast('Das Mikrofon ist nicht mehr verfügbar.', 4000); }
+    });
     wachHalten(true);
     $('btnMikro').classList.add('an');
     $('btnMikro').querySelector('span').textContent = 'Mikrofon an';
@@ -493,10 +512,18 @@ async function midiAn(still = false) {
 
 // Computertastatur
 const CODES = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16 };
+const tippFeld = (e) => e.target.closest?.('input, textarea, select') || document.querySelector('dialog[open]');
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
+  if (tippFeld(e)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === 'Space') { e.preventDefault(); if (laeuft) pausiere(); else starte(); return; }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    // Hat ein Knopf (z. B. „Start“) noch den Fokus, würde er sonst beim Loslassen
+    // der Leertaste zusätzlich ausgelöst – und Start/Pause hebt sich auf.
+    if (e.target.closest?.('button')) e.target.blur();
+    if (!e.repeat) { if (laeuft) pausiere(); else starte(); }
+    return;
+  }
   if (e.code === 'ArrowLeft') { e.preventDefault(); taktSprung(-1); return; }
   if (e.code === 'ArrowRight') { e.preventDefault(); taktSprung(1); return; }
   if (e.code === 'Home') { e.preventDefault(); anfang(); return; }
@@ -509,9 +536,16 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.repeat || !(e.code in CODES)) return;
   const midi = (einst.oktave + 1) * 12 + CODES[e.code];
-  if (einst.tastenklang) klang.spiele(midi, 0.5);
+  tastenTon(midi);
   eingabe(midi, 'tastatur');
 });
+document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !tippFeld(e)) e.preventDefault(); });
+
+// Klang für Computertastatur und Klick – nicht, solange das Mikrofon zuhört,
+// sonst würde es den Lautsprecher als zweiten Anschlag mithören.
+function tastenTon(midi) {
+  if (einst.tastenklang && !mikro) klang.spiele(midi, 0.5);
+}
 
 // Klick auf die Klaviatur
 $('leinwand').addEventListener('pointerdown', (e) => {
@@ -519,7 +553,7 @@ $('leinwand').addEventListener('pointerdown', (e) => {
   const m = leinwand.tasteBei(e.clientX - r.left, e.clientY - r.top);
   if (m === null) return;
   e.preventDefault();
-  if (einst.tastenklang) klang.spiele(m, 0.5);
+  tastenTon(m);
   eingabe(m, 'tastatur');
 });
 
@@ -548,11 +582,14 @@ $('btnMidi').onclick = () => midiAn(false);
 $('btnLieder').onclick = () => { zeigeLiederliste(); $('dlgLieder').showModal(); };
 $('btnEinst').onclick = () => $('dlgEinst').showModal();
 
+let anhoerenAb = null; // Übungsstelle, bevor man auf „Anhören“ umgeschaltet hat
 for (const b of document.querySelectorAll('#modusGruppe button')) {
   b.onclick = () => {
+    if (b.dataset.modus === einst.modus) return;
+    if (spiel && b.dataset.modus === 'anhoeren') anhoerenAb = spiel.aktuell?.t ?? null;
     einst.modus = b.dataset.modus;
     speichereEinst();
-    if (spiel && einst.modus === 'warten') spiel.setzeModi(modi);
+    if (spiel && einst.modus === 'warten') { spiel.setzeModi(modi); fertigGezeigt = false; }
     aktualisiereKnoepfe();
   };
 }
@@ -572,16 +609,24 @@ $('tempo').oninput = () => {
   speichereEinst();
 };
 
-$('fortschritt').addEventListener('pointerdown', (e) => {
-  if (!spiel || !lied) return;
-  const r = e.currentTarget.getBoundingClientRect();
+// Fortschrittsbalken: tippen oder ziehen, um zu einer Stelle zu springen
+function springeAufBalken(e) {
+  if (!spiel || !lied || !spiel.schritte.length) return;
+  const r = $('fortschritt').getBoundingClientRect();
   const anteil = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
   const ziel = spiel.schritte[Math.min(spiel.schritte.length - 1, Math.floor(anteil * spiel.schritte.length))];
   if (ziel) spiel.springeZuZeit(ziel.t);
   fertigGezeigt = false;
   $('banner').hidden = true;
-  speichereStand();
+}
+$('fortschritt').addEventListener('pointerdown', (e) => {
+  e.currentTarget.setPointerCapture(e.pointerId);
+  springeAufBalken(e);
 });
+$('fortschritt').addEventListener('pointermove', (e) => {
+  if (e.currentTarget.hasPointerCapture(e.pointerId)) springeAufBalken(e);
+});
+$('fortschritt').addEventListener('pointerup', () => speichereStand());
 $('fortschritt').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); taktSprung(-1); }
   if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); taktSprung(1); }
@@ -660,8 +705,17 @@ window.addEventListener('resize', groesse);
 window.addEventListener('orientationchange', () => setTimeout(groesse, 250));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && laeuft) pausiere();
-  if (!document.hidden && (laeuft || mikro)) wachHalten(true);
+  if (!document.hidden) {
+    if (laeuft || mikro) wachHalten(true);
+    // Handy: Nach Bildschirmsperre oder Anruf ist der Ton angehalten
+    if (klang.ctx && klang.ctx.state !== 'running') klang.ctx.resume().catch(() => {});
+  }
 });
+
+// Offline nutzbar (nur auf der echten Seite, nicht beim lokalen Entwickeln)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 
 // Für die Fehlersuche in der Browserkonsole
 window.tastenregen = {

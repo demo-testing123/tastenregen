@@ -24,7 +24,8 @@ const GEIST_OBEN = [7, 12, 16, 19, 22, 24, 26, 28, 31, 34, 36, 38, 40, 42, 43];
 const GEIST_UNTEN = [-12, -19, -24, -28, -31];
 const HALTEN = 0.05; // so lange warten, bis klar ist, welcher Ton der echte ist
 
-class FFT {
+/** Komplexe FFT (Radix 2, vorwärts) auf den eigenen Feldern re/im. */
+export class FFT {
   constructor(n) {
     this.n = n;
     this.cos = new Float64Array(n / 2);
@@ -44,12 +45,8 @@ class FFT {
     this.im = new Float64Array(n);
   }
 
-  /** Betragsspektrum der letzten `laenge` Werte mit Fenster (Rest mit Nullen aufgefüllt). */
-  betrag(samples, laenge, fenster, out) {
+  transformiere() {
     const n = this.n, re = this.re, im = this.im;
-    const off = samples.length - laenge;
-    for (let i = 0; i < laenge; i++) { re[i] = samples[off + i] * fenster[i]; im[i] = 0; }
-    for (let i = laenge; i < n; i++) { re[i] = 0; im[i] = 0; }
     for (let i = 0; i < n; i++) {
       const j = this.rev[i];
       if (j > i) {
@@ -71,8 +68,51 @@ class FFT {
         }
       }
     }
-    const skal = 4 / laenge; // ein Sinus der Amplitude A ergibt etwa A
-    for (let k = 0; k < out.length; k++) out[k] = Math.hypot(re[k], im[k]) * skal;
+  }
+}
+
+/**
+ * Betragsspektrum reeller Werte. Trick: Die n reellen Werte werden als n/2
+ * komplexe Werte gepackt – das spart die Hälfte der Rechenzeit (wichtig fürs Handy).
+ */
+export class RFFT {
+  constructor(n) {
+    this.n = n;
+    this.m = n / 2;
+    this.fft = new FFT(this.m);
+    this.cw = new Float64Array(this.m);
+    this.sw = new Float64Array(this.m);
+    for (let k = 0; k < this.m; k++) {
+      this.cw[k] = Math.cos((2 * Math.PI * k) / n);
+      this.sw[k] = Math.sin((2 * Math.PI * k) / n);
+    }
+  }
+
+  /** Betrag der letzten `laenge` Werte mit Fenster (Rest mit Nullen aufgefüllt), Bins 0 … n/2-1. */
+  betrag(samples, laenge, fenster, out) {
+    const m = this.m, re = this.fft.re, im = this.fft.im;
+    const off = samples.length - laenge;
+    const halb = laenge >> 1;
+    for (let k = 0; k < halb; k++) {
+      const i = 2 * k;
+      re[k] = samples[off + i] * fenster[i];
+      im[k] = samples[off + i + 1] * fenster[i + 1];
+    }
+    for (let k = halb; k < m; k++) { re[k] = 0; im[k] = 0; }
+    this.fft.transformiere();
+    const skal = 2 / laenge; // ein Sinus der Amplitude A ergibt etwa A (Hann: Faktor 0,5 → 4/N, halbiert durch das Entpacken)
+    const n = Math.min(out.length, m);
+    for (let k = 0; k < n; k++) {
+      const j = k === 0 ? 0 : m - k;
+      const a = re[k], b = im[k], c = re[j], d = im[j];
+      // gerader und ungerader Anteil, dann zusammensetzen
+      const eRe = a + c, eIm = b - d;
+      const oRe = b + d, oIm = c - a;
+      const co = this.cw[k], si = this.sw[k];
+      const xr = eRe + co * oRe + si * oIm;
+      const xi = eIm + co * oIm - si * oRe;
+      out[k] = Math.sqrt(xr * xr + xi * xi) * skal;
+    }
   }
 }
 
@@ -106,8 +146,8 @@ export class Hoerer {
     this.sr = sampleRate;
     this.fenster = Math.pow(2, Math.round(Math.log2(sampleRate * 0.17))); // 8192 bei 44,1/48 kHz
     this.kurz = this.fenster / 2;
-    this.fftLang = new FFT(this.fenster * 2);
-    this.fftKurz = new FFT(this.kurz * 2);
+    this.fftLang = new RFFT(this.fenster * 2);
+    this.fftKurz = new RFFT(this.kurz * 2);
     this.wLang = hann(this.fenster);
     this.wKurz = hann(this.kurz);
     this.magLang = new Float32Array(this.fenster);
@@ -163,6 +203,7 @@ export class Hoerer {
     this.verlaufK = Array.from({ length: VERLAUF }, () => new Float32Array(128).fill(-180));
     this.verlaufTeil = Array.from({ length: VERLAUF }, () => new Float32Array(128 * MAXH).fill(-180));
     this.verlaufPos = 0;
+    this.minTeil = new Float32Array(MAXH);
     this.letzteZeit = null;
     this.startZeit = null;
     this.pegel = -120;
@@ -261,7 +302,7 @@ export class Hoerer {
       //    getragen von mindestens einem Drittel der Teiltöne der Taste
       let minK = Infinity;
       const nK = taste.kurz.length;
-      const minTeil = [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity];
+      const minTeil = this.minTeil.fill(Infinity);
       for (let r = 0; r < VERLAUF; r++) {
         if (zeit - this.verlaufT[r] > RUECK || this.verlaufT[r] >= zeit) continue;
         const vk = this.verlaufK[r][m];

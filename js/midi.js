@@ -42,7 +42,7 @@ export function leseMidi(arrayBuffer) {
     let j = i + 8;
     const ende = Math.min(b.length, j + laenge);
     let tick = 0;
-    let status = 0;
+    let laufStatus = 0; // „Running Status“: gilt nur für Kanalnachrichten
     let name = '';
     const offen = new Map(); // key kanal*128+note -> Liste von {tick, vel}
     const noten = [];
@@ -50,8 +50,16 @@ export function leseMidi(arrayBuffer) {
       let d;
       [d, j] = leseVlq(b, j);
       tick += d;
-      let c = b[j];
-      if (c & 0x80) { status = c; j++; }
+      const c = b[j];
+      let status;
+      if (c & 0x80) {
+        status = c;
+        j++;
+        // Meta- und Sysex-Ereignisse ändern den laufenden Kanalstatus nicht
+        if (c < 0xf0) laufStatus = c;
+      } else {
+        status = laufStatus;
+      }
       if (status === 0xff) {
         const typ = b[j++];
         let l;
@@ -91,7 +99,8 @@ export function leseMidi(arrayBuffer) {
     }
     // nicht beendete Noten am Spurende schließen
     for (const [key, liste] of offen) for (const o of liste) noten.push({ tick: o.tick, ende: tick, midi: key % 128, vel: o.vel, kanal: Math.floor(key / 128) });
-    if (s === 0 && name && !noten.length) titel = name;
+    // Name der ersten Spur ohne Noten ist oft der Liedtitel (aber nicht „control track“ o. Ä.)
+    if (s === 0 && name && !noten.length && !/^(control track|untitled|track ?\d*|tempo track)$/i.test(name)) titel = name;
     spuren.push({ name, noten });
     i = ende > i + 8 ? i + 8 + laenge : ende;
   }

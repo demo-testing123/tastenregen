@@ -184,11 +184,13 @@ export class Spiel {
     // Das Mikrofon braucht etwas, bis ein Ton sicher erkannt ist. Hat das Spiel
     // in dieser Zeit an der Linie gewartet, holt es die Zeit wieder auf, damit
     // man im Takt weiterspielen kann.
+    const fertigerSchritt = this.aktuell;
     if (this.wartet && this.wartetSeit !== null) {
       const verloren = jetzt - Math.max(beginn, this.wartetSeit);
-      if (verloren > 0) this.zeit += Math.min(0.4, verloren) * this.tempo;
+      // höchstens bis zur nächsten Note – sonst stünde sie beim Warten unter der Linie
+      const naechste = this.schritte[this.schritt + 1];
+      if (verloren > 0) this.zeit = Math.min(this.zeit + Math.min(0.4, verloren) * this.tempo, naechste ? naechste.t : Infinity);
     }
-    const fertigerSchritt = this.aktuell;
     this.schritt++;
     this.getroffen.clear();
     this.ersterTreffer = null;
@@ -199,9 +201,20 @@ export class Spiel {
     this.sperre = mikro && fertigerSchritt ? { bis: beginn + 0.1, midis: fertigerSchritt.midis } : { bis: -Infinity, midis: new Set() };
   }
 
+  /** Index der ersten Note, die zur Zeit t noch klingen kann (Noten sind nach Zeit sortiert). */
+  notenAb(t) {
+    const noten = this.lied.noten;
+    const ab = t - (this.lied.maxDauer ?? 8);
+    let lo = 0, hi = noten.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (noten[mid].t < ab) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+
   /** Andere Hand (nur angezeigt) gerade dran? Dann ist das kein Fehler. */
   gehoertZurBegleitung(midi, fenster = 1.2) {
-    for (const n of this.lied.noten) {
+    const noten = this.lied.noten;
+    for (let i = this.notenAb(this.zeit - fenster); i < noten.length; i++) {
+      const n = noten[i];
       if (n.t > this.zeit + fenster) break;
       if (n.midi === midi && this.modi[n.spur] !== 'ueben' && n.t + Math.min(n.d, 2) > this.zeit - fenster) return true;
     }
@@ -213,7 +226,9 @@ export class Spiel {
    * gerade gespielt werden sollen oder noch klingen? Dann zählt er nicht als Fehler.
    */
   erklaerbar(midi) {
-    for (const n of this.lied.noten) {
+    const noten = this.lied.noten;
+    for (let i = this.notenAb(this.zeit - 0.4); i < noten.length; i++) {
+      const n = noten[i];
       if (n.t > this.zeit + 0.6) break;
       if (this.modi[n.spur] === 'aus' || n.t + Math.min(n.d, 3) < this.zeit - 0.4) continue;
       if (VERWANDT.has(midi - n.midi)) return true;

@@ -79,6 +79,11 @@ export class Leinwand {
     if (!this.passtGanz) this.zielAnzahl = Math.max(15, this.W / this.MIN_BREITE);
   }
 
+  /** Passen die Tasten lo..hi in normaler Breite auf den Bildschirm? */
+  passt(lo, hi) {
+    return weissNr(hi) - weissNr(lo) + 3 <= Math.max(15, Math.floor(this.W / this.MIN_BREITE));
+  }
+
   /** Ausschnitt so legen, dass die Tasten lo..hi (gerade gebraucht) zu sehen sind. */
   folge(lo, hi) {
     if (this.passtGanz) { this.zielGanz(); return; }
@@ -102,11 +107,31 @@ export class Leinwand {
 
   /** Weiche Bewegung zum Ziel-Ausschnitt. */
   bewege(dt) {
-    const k = 1 - Math.exp(-dt / 0.22);
     const ds = this.zielStart - this.start, da = this.zielAnzahl - this.anzahl;
+    if (ds === 0 && da === 0) return; // nichts zu tun – Tasten nicht neu berechnen
+    const k = 1 - Math.exp(-dt / 0.22);
     if (Math.abs(ds) < 0.002 && Math.abs(da) < 0.002) { this.start = this.zielStart; this.anzahl = this.zielAnzahl; }
     else { this.start += ds * k; this.anzahl += da * k; }
     this.anordnen();
+  }
+
+  /** Farbverläufe hängen nur von der Höhe ab – einmal erzeugen statt in jedem Bild. */
+  verlaeufe() {
+    const schluessel = `${this.trefferY}|${this.H}|${this.bh}`;
+    if (this.vSchluessel === schluessel) return;
+    this.vSchluessel = schluessel;
+    const { ctx } = this, Y = this.trefferY, H = this.H;
+    const v = (y0, y1, stops) => {
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      for (const [p, f] of stops) g.addColorStop(p, f);
+      return g;
+    };
+    this.gHinter = v(0, Y, [[0, '#0a0f1f'], [1, '#151d38']]);
+    this.gWeiss = v(Y, H, [[0, '#dfe2ea'], [0.12, '#f7f7fa'], [1, '#ffffff']]);
+    this.gSchwarz = v(Y, Y + this.bh, [[0, '#11131a'], [1, '#2b2f3a']]);
+    this.gLinie = v(Y - 10, Y, [[0, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,0.22)']]);
+    this.gLinieWarten = v(Y - 10, Y, [[0, 'rgba(255,214,102,0)'], [1, 'rgba(255,214,102,1)']]);
+    this.gSchatten = v(Y, Y + 8, [[0, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]);
   }
 
   groesse() {
@@ -161,12 +186,10 @@ export class Leinwand {
     const Y = this.trefferY;
     const pps = Y / z.sichtSek;
     const zeit = z.zeit;
+    this.verlaeufe();
 
     // Hintergrund mit Bahnen
-    const bg = ctx.createLinearGradient(0, 0, 0, Y);
-    bg.addColorStop(0, '#0a0f1f');
-    bg.addColorStop(1, '#151d38');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = this.gHinter;
     ctx.fillRect(0, 0, W, H);
     for (const t of this.tasten.values()) {
       if (!t.weiss) {
@@ -235,12 +258,17 @@ export class Leinwand {
         } else {
           fuell = mitAlpha(farbe, 0.92);
         }
-        ctx.save();
-        if (glanz) { ctx.shadowColor = fuell; ctx.shadowBlur = glanz; }
+        if (glanz) {
+          // Lichtrand statt Weichzeichner-Schatten (der ist auf Handys teuer)
+          ctx.globalAlpha = glanz > 4 ? 0.18 + 0.25 * puls : 0.15;
+          ctx.fillStyle = fuell;
+          rundRechteck(ctx, x - 3, oben - 3, w + 6, unten - oben + 6, r + 3);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
         ctx.fillStyle = fuell;
         rundRechteck(ctx, x, oben, w, unten - oben, r);
         ctx.fill();
-        ctx.restore();
         if (rand) {
           ctx.lineWidth = modus === 'zeigen' ? 1 : 2;
           ctx.strokeStyle = rand;
@@ -261,11 +289,14 @@ export class Leinwand {
     }
 
     // Trefferlinie
-    const linie = ctx.createLinearGradient(0, Y - 10, 0, Y);
-    linie.addColorStop(0, 'rgba(255,255,255,0)');
-    linie.addColorStop(1, spiel?.wartet ? `rgba(255,214,102,${0.35 + 0.3 * puls})` : 'rgba(255,255,255,0.22)');
-    ctx.fillStyle = linie;
+    if (spiel?.wartet) {
+      ctx.globalAlpha = 0.35 + 0.3 * puls;
+      ctx.fillStyle = this.gLinieWarten;
+    } else {
+      ctx.fillStyle = this.gLinie;
+    }
     ctx.fillRect(0, Y - 10, W, 10);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = spiel?.wartet ? '#ffd166' : 'rgba(255,255,255,0.55)';
     ctx.fillRect(0, Y - 2, W, 2);
 
@@ -285,15 +316,12 @@ export class Leinwand {
       if (klingt.has(m)) return mitAlpha(klingt.get(m), 0.75);
       return null;
     };
+    // alle weißen Tasten in einem Zug, dann nur die farbigen einzeln
+    ctx.fillStyle = this.gWeiss;
+    ctx.fillRect(0, Y, W, this.kh);
     for (const t of this.tasten.values()) {
       if (!t.weiss) continue;
-      const g = ctx.createLinearGradient(0, Y, 0, H);
-      g.addColorStop(0, '#dfe2ea');
-      g.addColorStop(0.12, '#f7f7fa');
-      g.addColorStop(1, '#ffffff');
       const f = tasteFarbe(t.m);
-      ctx.fillStyle = g;
-      ctx.fillRect(t.x, Y, t.w, this.kh);
       if (f) { ctx.fillStyle = f; ctx.fillRect(t.x, Y, t.w, this.kh); }
       ctx.fillStyle = 'rgba(20,24,40,0.35)';
       ctx.fillRect(Math.round(t.x), Y, 1, this.kh);
@@ -317,27 +345,21 @@ export class Leinwand {
     }
     for (const t of this.tasten.values()) {
       if (t.weiss) continue;
-      const g = ctx.createLinearGradient(0, Y, 0, Y + this.bh);
-      g.addColorStop(0, '#11131a');
-      g.addColorStop(1, '#2b2f3a');
-      ctx.fillStyle = g;
+      ctx.fillStyle = this.gSchwarz;
       rundRechteck(ctx, t.x, Y - 1, t.w, this.bh, 3);
       ctx.fill();
       const f = tasteFarbe(t.m);
       if (f) {
         // auf Schwarz erst hell grundieren, sonst wirkt die Farbe trüb
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        rundRechteck(ctx, t.x + 1, Y, t.w - 2, this.bh - 2, 3);
+        ctx.fillStyle = '#e4e8f2';
+        rundRechteck(ctx, t.x + 1.5, Y, t.w - 3, this.bh - 3, 3);
         ctx.fill();
         ctx.fillStyle = f;
         ctx.fill();
       }
     }
     // Schatten unter der Trefferlinie
-    const sch = ctx.createLinearGradient(0, Y, 0, Y + 8);
-    sch.addColorStop(0, 'rgba(0,0,0,0.35)');
-    sch.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = sch;
+    ctx.fillStyle = this.gSchatten;
     ctx.fillRect(0, Y, W, 8);
 
     // Ausschnitt-Hinweis: Pfeile, wenn Noten außerhalb liegen

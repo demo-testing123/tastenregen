@@ -15,6 +15,8 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
 - **Tempo** 20–150 %, **Anhören**-Modus, Takt vor und zurück, Sprung per Fortschrittsbalken.
 - Notennamen deutsch (H, B, Fis, Es) oder international.
 - **Handy und Tablet:** Passt nicht die ganze Klaviatur aufs Display, folgt der Ausschnitt den gerade gebrauchten Tasten. Tippen auf die Tasten geht auch mit mehreren Fingern. Der Bildschirm bleibt beim Spielen an. Über „Zum Startbildschirm“ lässt es sich wie eine App starten. Am besten quer aufs Notenpult stellen.
+- **Offline:** Nach dem ersten Besuch startet Tastenregen auch ohne Internet. Eigene Lieder und der Stand liegen ohnehin im Browser.
+- **Anhören** ändert den Übungsstand nicht. Nach dem Ende geht es zurück an die Stelle, an der du geübt hast.
 
 ## Bedienung
 

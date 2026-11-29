@@ -2,7 +2,7 @@
 import { leseNote, notenName, leseNotation } from './notation.js';
 import { leseMidi, midiZuLied } from './midi.js';
 import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
-import { Hoerer } from './hoeren.js';
+import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
 import { klavier, klavierNote, zufall, hoereAb, vergleiche } from './testklang.js';
 
@@ -232,6 +232,45 @@ async function alle() {
     const lied = bereiteVor(midiZuLied(leseMidi(new Uint8Array([...kopf, ...spur]).buffer)));
     const r = lied.spuren.map((s) => s.hand).join('/');
     return { ok: lied.spuren.length === 2 && r === 'rechts/links' && lied.noten.length === 3 && Math.abs(lied.noten[2].t - 0.5) < 1e-6, detail: `${r}, ${lied.noten.map((n) => n.midi + '@' + n.t).join(' ')}` };
+  });
+
+  await pruefe('MIDI: fortgesetzter Status nach einem Meta-Ereignis', () => {
+    // Note an C4, Text-Meta, dann E4 ohne Statusbyte (gilt weiter als „Note an“), dann beide aus
+    const ereig = [0x00, 0x90, 60, 80, 0x00, 0xff, 0x01, 0x01, 0x41, 0x00, 64, 80, 0x83, 0x60, 0x80, 60, 0, 0x00, 0x80, 64, 0, 0x00, 0xff, 0x2f, 0x00];
+    const kopf = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0];
+    const spur = [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, ereig.length, ...ereig];
+    const m = leseMidi(new Uint8Array([...kopf, ...spur]).buffer);
+    const noten = m.spuren[0].noten.map((n) => n.midi).sort().join(',');
+    return { ok: noten === '60,64', detail: `gelesene Noten: ${noten || 'keine'}` };
+  });
+
+  await pruefe('Spektrum: schnelle Rechnung (reelle FFT) liefert dasselbe wie die volle', () => {
+    const N = 4096, L = 2048;
+    const x = new Float32Array(L), w = new Float32Array(L).fill(1);
+    for (let i = 0; i < L; i++) x[i] = Math.sin(i * 0.07) + 0.4 * Math.cos(i * 0.9 + 0.3) + 0.05 * Math.sin(i * 2.1);
+    const f = new FFT(N);
+    for (let i = 0; i < N; i++) { f.re[i] = i < L ? x[i] : 0; f.im[i] = 0; }
+    f.transformiere();
+    const r = new RFFT(N), neu = new Float32Array(N / 2);
+    r.betrag(x, L, w, neu);
+    let maxAbw = 0, maxWert = 0;
+    for (let k = 0; k < N / 2; k++) {
+      const alt = (Math.hypot(f.re[k], f.im[k]) * 4) / L;
+      maxAbw = Math.max(maxAbw, Math.abs(alt - neu[k]));
+      maxWert = Math.max(maxWert, alt);
+    }
+    return { ok: maxAbw / maxWert < 1e-5, detail: `größte Abweichung ${(maxAbw / maxWert).toExponential(1)} (relativ)` };
+  });
+
+  await pruefe('Rechenzeit der Tonerkennung pro Messung (40 Messungen/s)', () => {
+    const audio = klavier(SR, [{ midi: 60, t: 0.5, d: 3 }, { midi: 64, t: 0.5, d: 3 }, { midi: 67, t: 0.5, d: 3 }], 5, { seed: 1 });
+    const h = new Hoerer(SR);
+    const buf = new Float32Array(h.fenster);
+    let n = 0;
+    const t0 = performance.now();
+    for (let t = 0.2; t < 4.5; t += 0.025) { buf.set(audio.subarray(Math.round(t * SR) - h.fenster, Math.round(t * SR))); h.verarbeite(buf, t); n++; }
+    const ms = (performance.now() - t0) / n;
+    return { ok: ms < 5, detail: `${runde(ms)} ms je Messung = ${runde((ms / 25) * 100, 0)} % Rechenzeit auf diesem Gerät (Handys etwa 3–5× langsamer)` };
   });
 
   const entchen = await ladeEingebaut(EINGEBAUT.find((x) => x.id === 'entchen'));
