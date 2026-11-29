@@ -39,11 +39,11 @@ Am Mikrofon lassen sich Oktaven kaum unterscheiden. Darum reicht dort bei Akkord
 
 **Nur Klavier hören** (Einstellung, an): Gezählt wird nur, was wie ein Klavier klingt:
 
-- ein Anschlag mit Hammergeräusch,
+- ein Anschlag: Hammergeräusch oder ein Ton, der sofort voll da ist (Summen und Pfeifen schwellen langsamer an),
 - mehrere klare Obertöne,
 - ein Ton, der nach 0,1 s noch klingt (Klopfen, Tippen und Schritte sind dann vorbei).
 
-Tastenregen weiß, welche Töne im Lied gerade dran sind. Andere Töne müssen doppelt so lange stehen und gelten als Oberton, wenn eine klingende tiefere Taste sie erklärt. Ist diese Taste selbst nicht im Lied, ist die Quelle eine Stimme oder Geschirr. Aus den Treffern lernt Tastenregen, wie laut dein Klavier am Mikrofon ankommt, und merkt sich das. Deutlich leisere Geräusche aus dem Raum werden ignoriert. „Neu einpegeln“ vergisst den gelernten Pegel, zum Beispiel wenn das Handy woanders steht. Ein Ton übers Mikrofon startet das Spiel nur, wenn er gerade dran ist.
+Tastenregen weiß, welche Töne im Lied gerade dran sind, und hört gezielt nach ihnen, mit niedrigeren Schwellen. Eine höhere Empfindlichkeit lockert zusätzlich die Klavier-Prüfungen. Der Mikrofon-Check zeigt, wie viele Töne der letzten 30 Sekunden erkannt wurden und warum andere nicht gezählt wurden. Andere Töne müssen doppelt so lange stehen und gelten als Oberton, wenn eine klingende tiefere Taste sie erklärt. Ist diese Taste selbst nicht im Lied, ist die Quelle eine Stimme oder Geschirr. Aus den Treffern lernt Tastenregen, wie laut dein Klavier am Mikrofon ankommt, und merkt sich das. Deutlich leisere Geräusche aus dem Raum werden ignoriert. „Neu einpegeln“ vergisst den gelernten Pegel, zum Beispiel wenn das Handy woanders steht. Ein Ton übers Mikrofon startet das Spiel nur, wenn er gerade dran ist.
 
 **Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Eine Stimme mit zufällig flacher Tonhöhe kann vereinzelt als Ton durchgehen, vor allem bevor der Klavierpegel gelernt ist. Wer sehr leise spielt, schaltet „Nur Klavier hören“ eventuell aus. Der Fehlerzähler ist am Mikrofon nur ungefähr und zählt nur, während man gerade spielt. Am zuverlässigsten ist ein Digitalpiano per MIDI.
 

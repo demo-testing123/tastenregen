@@ -24,7 +24,8 @@ function echtAmplitude(h, f, midi, rnd) {
 }
 
 /** Einen Klavierton in `out` hineinmischen (ab no.t Sekunden). */
-export function klavierNote(out, sr, no, rnd, pegel = 0.2, { echt = false } = {}) {
+// hammer: Stärke des Anschlagsgeräuschs (0 = keins, wie bei manchem Digitalpiano), anschlagMs: Einschwingzeit
+export function klavierNote(out, sr, no, rnd, pegel = 0.2, { echt = false, hammer = 1, anschlagMs = 3 } = {}) {
   const n = out.length;
   const f0 = 440 * Math.pow(2, (no.midi - 69) / 12);
   const B = 1.5e-4 * Math.pow(2, ((no.midi - 60) / 12) * 0.7);
@@ -48,7 +49,7 @@ export function klavierNote(out, sr, no, rnd, pegel = 0.2, { echt = false } = {}
     const w2 = (2 * Math.PI * (fh + delta)) / sr;
     const abkl = Math.exp(-k / sr);
     const loslass = Math.exp(-1 / (0.07 * sr));
-    const anschlag = Math.round(0.003 * sr);
+    const anschlag = Math.max(1, Math.round((anschlagMs / 1000) * sr));
     let env = 1;
     for (let i = 0; start + i < n; i++) {
       env *= i < dSamples ? abkl : abkl * loslass;
@@ -59,14 +60,14 @@ export function klavierNote(out, sr, no, rnd, pegel = 0.2, { echt = false } = {}
   }
   // Hammergeräusch
   const hl = Math.round(0.012 * sr);
-  for (let i = 0; i < hl && start + i < n; i++) out[start + i] += vel * pegel * 0.12 * (rnd() * 2 - 1) * Math.exp(-i / (0.002 * sr));
+  if (hammer > 0) for (let i = 0; i < hl && start + i < n; i++) out[start + i] += hammer * vel * pegel * 0.12 * (rnd() * 2 - 1) * Math.exp(-i / (0.002 * sr));
 }
 
-export function klavier(sr, noten, gesamt, { rauschen = 0.0005, raum = true, seed = 7, pegel = 0.2, brumm = 0, echt = false } = {}) {
+export function klavier(sr, noten, gesamt, { rauschen = 0.0005, raum = true, seed = 7, pegel = 0.2, brumm = 0, echt = false, hammer = 1, anschlagMs = 3 } = {}) {
   const n = Math.ceil(gesamt * sr);
   const out = new Float32Array(n);
   const rnd = zufall(seed);
-  for (const no of noten) klavierNote(out, sr, no, rnd, pegel, { echt });
+  for (const no of noten) klavierNote(out, sr, no, rnd, pegel, { echt, hammer, anschlagMs });
   if (raum) {
     // drei gedämpfte Rückkopplungen ergeben einen kurzen Nachhall
     const roh = out.slice();

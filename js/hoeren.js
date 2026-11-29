@@ -20,9 +20,12 @@
 //     sonst wäre es Schwebung zusammenfallender Obertöne im Akkord.
 //
 // Nur Klavier (nurKlavier, Standard):
-//   • Jeder Ton braucht ein Anschlagsgeräusch, mindestens zwei klare Teiltöne
-//     und darf in der Haltezeit höchstens 12 dB leiser werden (Klopfen, Tippen,
-//     Schritte sind dann vorbei, Summen hat keinen Anschlag, Rascheln keine Teiltöne).
+//   • Jeder Ton braucht einen Anschlag (Hammergeräusch oder in ≤ 60 ms voll da),
+//     mindestens zwei klare Teiltöne und darf in der Haltezeit höchstens 12 dB
+//     leiser werden (Klopfen, Tippen, Schritte sind dann vorbei, Summen schwillt
+//     langsam an, Rascheln hat keine Teiltöne). Höhere Empfindlichkeit lockert das.
+//   • Töne, die dran sind, hört er gezielt heraus: niedrigere Schwellen und eine
+//     zweite Tonhöhenmessung, wenn die erste beim leisen Anschlag noch wackelt.
 //   • Das Spiel sagt, welche Töne dran sind (erwartet). Alle anderen werden
 //     200 ms statt 100 ms geprüft und gelten als Geist, wenn eine klingende
 //     tiefere Taste sie als Oberton erklärt. Für erwartete Töne gilt das nur, wenn
@@ -195,6 +198,23 @@ function umgebung(mag, lo, hi) {
   return Math.min(l / nl, r / nr);
 }
 
+/**
+ * Wie schnell erreicht der Ton im kurzen Fenster seine volle Stärke? Ein Klavier-
+ * anschlag ist fast sofort da (bis etwa 75 ms, das kurze Fenster verschmiert ihn),
+ * Summen, Pfeifen oder ein Ton, der langsam lauter wird, brauchen deutlich länger.
+ */
+function anstiegZeit(e) {
+  let spitze = -Infinity;
+  for (const [, v] of e.kv) if (v > spitze) spitze = v;
+  const unten = Math.max(e.basis + 6, spitze - 30);
+  let tStart = null;
+  for (const [t, v] of e.kv) {
+    if (tStart === null && v >= unten) tStart = t;
+    if (v >= spitze - 3) return tStart === null ? 0 : t - tStart;
+  }
+  return Infinity;
+}
+
 export class Hoerer {
   constructor(sampleRate) {
     this.sr = sampleRate;
@@ -286,8 +306,8 @@ export class Hoerer {
     // geprüft (länger, mit Anschlag, laut wie das Klavier). null = alle gleich.
     this.erwartet = null;
     this.haltenFremd = HALTEN_FREMD;
-    this.abfallMax = 12;         // dB: so viel darf ein Ton in der Haltezeit leiser werden
-    this.nurKlavier = true;      // auch erwartete Töne brauchen ein Anschlagsgeräusch
+    this.nurKlavier = true;      // Klavier-Merkmale (Anschlag, Teiltöne, Abklingen) auch für Töne, die dran sind
+    this.statistik = [];         // was zuletzt erkannt oder warum verworfen wurde (für den Mikrofon-Check)
     this.roh = feld(-180);       // Stärke ohne Bezug aufs Rauschen (dB, wie laut am Mikrofon)
     // Wie laut kommt das Klavier an? Aus Treffern gelernt (Median). 'absolut' =
     // Pegel am Mikrofon, 'relativ' = über dem Rauschen (wenn das Gerät selbst regelt).
@@ -312,6 +332,12 @@ export class Hoerer {
     this.abstandMax = 20;                           // höchstens so viel leiser als die lauteste Taste
     this.pegelTor = -50 - 2.5 * this.empf;          // dBFS
     this.abstandKlavier = 6 + 2 * this.empf;        // so viel leiser als das Klavier darf ein fremder Ton sein (5 → 16 dB)
+    // Klavier-Merkmale werden mit der Empfindlichkeit großzügiger
+    this.abfallMax = 12 + Math.max(0, this.empf - 5) * 1.6;      // dB Abklingen in der Haltezeit (5 → 12, 10 → 20)
+    this.anstiegMax = this.empf >= 8 ? 0.085 : 0.06;             // s bis zur vollen Stärke (Klavier ≤ 0,05 s)
+    this.zielBonus = 3 + Math.max(0, this.empf - 5) * 0.6;       // dB: Töne, die dran sind, hört er gezielter heraus
+    this.zielTeile = this.empf >= 8 ? 1 : 2;                     // klare Teiltöne bei Tönen, die dran sind
+    this.zielAnschlag = this.empf <= 8;                          // brauchen Töne, die dran sind, einen Anschlag?
   }
 
   /** Ein Treffer im Spiel: So laut kommt das Klavier am Mikrofon an. */
@@ -336,9 +362,21 @@ export class Hoerer {
 
   /** Nur Klavier: Bei der Bestätigung müssen mehrere Teiltöne schmale Spitzen sein (Rauschen trifft höchstens einen). */
   teiltoeneOk(m, zeit) {
-    if (this.tonZahl[m] >= this.tonNoetig[m] || !(this.nurKlavier || !this.istErwartet(m))) return true;
+    const erw = this.istErwartet(m);
+    if (erw && !this.nurKlavier) return true;
+    if (this.tonZahl[m] >= Math.min(erw ? this.zielTeile : 2, this.tonNoetig[m])) return true;
     if (this.protokoll) this.protokoll.push({ midi: m, t: this.kandidat[m], zeit, grund: 'teiltöne bei Bestätigung' });
     return false;
+  }
+
+  /** Schwellen-Nachlass für Töne, die im Lied gerade dran sind (gezielt heraushören). */
+  bonus(m) {
+    return this.erwartet !== null && this.erwartet.has(m) ? this.zielBonus : 0;
+  }
+
+  merke(zeit, grund, erw) {
+    this.statistik.push({ zeit, grund, erw });
+    while (this.statistik.length && zeit - this.statistik[0].zeit > 60) this.statistik.shift();
   }
 
   pegelWert(m) {
@@ -485,7 +523,9 @@ export class Hoerer {
       // Klingt die Taste schon, muss ein Anschlagsgeräusch dabei sein – sonst ist
       // der „Anstieg“ nur Schwebung zusammenfallender Obertöne im Akkord.
       const geraeuschOk = !this.klang[m] || zeit - this.hammerZeit <= 0.1;
-      if (anstieg >= this.schwelleAnstieg && breit >= 0.34 && k - this.kurzBoden[m] >= this.schwelleBoden && geraeuschOk) {
+      // Töne, die im Lied gerade dran sind, hört er gezielter heraus (niedrigere Schwellen)
+      const bonus = this.bonus(m);
+      if (anstieg >= this.schwelleAnstieg && breit >= 0.34 && k - this.kurzBoden[m] >= this.schwelleBoden - bonus && geraeuschOk) {
         if (!this.ueber[m] && zeit - this.anschlag[m] > 0.12) {
           this.kandidat[m] = zeit;
           // Pegel vor dem Anschlag (linear) – daraus wird später der Energiezuwachs
@@ -501,8 +541,8 @@ export class Hoerer {
 
       // 2. Bestätigung im langen Fenster
       if (this.kandidat[m] > this.anschlag[m] && zeit - this.kandidat[m] <= 0.25 &&
-          s - this.boden[m] >= this.schwelleBoden &&
-          this.tonal[m] && g - this.grundBoden[m] >= this.schwelleGrund && g >= s - 12 &&
+          s - this.boden[m] >= this.schwelleBoden - bonus &&
+          this.tonal[m] && g - this.grundBoden[m] >= this.schwelleGrund - bonus && g >= s - 12 &&
           this.stark(m, maxS) &&
           this.pegel > this.pegelTor &&
           this.teiltoeneOk(m, zeit)) {
@@ -510,15 +550,20 @@ export class Hoerer {
         // Höchste Stärke seit dem Anschlag (nicht erst seit jetzt): Ein Klopfen ist
         // bei der Bestätigung oft schon fast verklungen.
         let kurzSpitze = k, langSpitze = s;
+        const kv = [];
         for (let r = 0; r < VERLAUF; r++) {
-          if (this.verlaufT[r] < this.kandidat[m] - 1e-6 || this.verlaufT[r] >= zeit) continue;
+          if (this.verlaufT[r] >= zeit) continue;
+          if (this.verlaufT[r] >= this.kandidat[m] - 0.1) kv.push([this.verlaufT[r], this.verlaufK[r][m]]);
+          if (this.verlaufT[r] < this.kandidat[m] - 1e-6) continue;
           if (this.verlaufK[r][m] > kurzSpitze) kurzSpitze = this.verlaufK[r][m];
           if (this.verlaufS[r][m] > langSpitze) langSpitze = this.verlaufS[r][m];
         }
+        kv.sort((a, b) => a[0] - b[0]);
+        kv.push([zeit, k]);
         this.wartend.push({
           midi: m, t: this.kandidat[m], bestaetigt: zeit, staerke: s, ref: this.kandRef[m], zuwachs: 0,
           oberton: false, deutlich: true, wieder: !!this.wieder[m], eltern: null, hammer: this.kandHammer[m],
-          spitze: this.pegelWert(m), kurzSpitze, langSpitze,
+          spitze: this.pegelWert(m), kurzSpitze, langSpitze, kv, basis: db(this.kandRef[m]),
           // Tonhöhe der ersten Teiltöne genau merken: gleitet sie bis zur Freigabe,
           // war es eine Stimme o. Ä.
           fein: taste.fein.map((j) => feinBin(mL, taste.lang[j].lo, taste.lang[j].hi)),
@@ -550,14 +595,19 @@ export class Hoerer {
       if (w > e.spitze) e.spitze = w;
       if (this.kurzS[e.midi] > e.kurzSpitze) e.kurzSpitze = this.kurzS[e.midi];
       if (this.staerke[e.midi] > e.langSpitze) e.langSpitze = this.staerke[e.midi];
+      e.kv.push([zeit, this.kurzS[e.midi]]);
       // Nicht dran im Lied? Dann muss der Ton länger stehen – eine Silbe, ein
       // Klopfen oder Geschirr ist bis dahin vorbei oder hat die Tonhöhe verändert.
       const erw = this.istErwartet(e.midi);
       if (zeit - e.bestaetigt < (erw ? this.halten : this.haltenFremd) - 1e-6) { bleiben.push(e); continue; }
       // Nach der Haltezeit muss der Ton noch da sein. Beim erneuten Anschlag eines
       // Nachbartons „verschmiert“ das Spektrum sonst kurz zu einem Scheinton.
-      const weg = (grund) => { if (this.protokoll) this.protokoll.push({ midi: e.midi, t: e.t, zeit, grund, erw }); };
-      if (!this.stark(e.midi, maxS) || this.staerke[e.midi] - this.boden[e.midi] < this.schwelleBoden) { weg('nicht mehr stark'); continue; }
+      e.anstieg = anstiegZeit(e);
+      const weg = (grund) => {
+        this.merke(zeit, grund, erw);
+        if (this.protokoll) this.protokoll.push({ midi: e.midi, t: e.t, zeit, grund, erw, anstieg: e.anstieg });
+      };
+      if (!this.stark(e.midi, maxS) || this.staerke[e.midi] - this.boden[e.midi] < this.schwelleBoden - this.bonus(e.midi)) { weg('nicht mehr stark'); continue; }
       // Klaviersaiten halten ihre Tonhöhe. Gleitet sie (Sprechstimme, Pfeifen,
       // Sirene), ist es kein Klavierton. Median über die Teiltöne: Bei einer
       // Stimme gleiten alle gleich, beim Klavier stört höchstens ein Nachbarton einen.
@@ -571,7 +621,17 @@ export class Hoerer {
       // Hälfte der Haltezeit (halbe Zeit, halbe Grenze). Eine Stimme gleitet weiter.
       const wieder = e.wieder && e.feinMitte;
       e.gleiten = wieder ? 2 * median(e.feinMitte) : median(e.fein);
-      if (Math.abs(e.gleiten) > (wieder ? 2.1 : 1) * this.gleitenMax) { weg('gleitet'); continue; }
+      if (Math.abs(e.gleiten) > (wieder ? 2.1 : 1) * this.gleitenMax) {
+        // Ein Ton, der dran ist, bekommt eine zweite Messung: Leise im Rauschen ist die
+        // Tonhöhe direkt beim Anschlag noch ungenau. Eine Stimme gleitet weiter.
+        if (erw && !e.nochmal) {
+          e.nochmal = true;
+          e.fein = jetzt; e.feinMitte = null; e.wieder = false; e.bestaetigt = zeit;
+          bleiben.push(e);
+          continue;
+        }
+        weg('gleitet'); continue;
+      }
       // Für Töne, die nicht dran sind, gelten die Klavier-Merkmale immer, sonst je nach Einstellung.
       const streng = !erw || this.nurKlavier;
       // Eine Saite klingt nach. Klopfen, Tippen und Schritte sind nach 0,1 s fast weg.
@@ -581,14 +641,18 @@ export class Hoerer {
       if (tiefeTeile && this.kurzS[e.midi] < e.kurzSpitze - this.abfallMax) { weg('verklingt (kurz)'); continue; }
       if (streng && this.staerke[e.midi] < e.langSpitze - this.abfallMax) { weg('verklingt (lang)'); continue; }
       // Mehrere klare Teiltöne müssen bleiben – Rauschen (Rascheln, Wasser) trifft nur zufällig einen.
-      if (streng && this.tonZahl[e.midi] < this.tonNoetig[e.midi]) { weg('teiltöne'); continue; }
-      // Ohne Anschlagsgeräusch ist es kein Klavier (Summen, Pfeifen, Nachklang).
+      if (streng && this.tonZahl[e.midi] < Math.min(erw ? this.zielTeile : 2, this.tonNoetig[e.midi])) { weg('teiltöne'); continue; }
+      // Anschlag: Hammergeräusch oder ein Ton, der sofort voll da ist (≤ 60 ms im kurzen
+      // Fenster). Summen, Pfeifen und Nachklang schwellen langsamer an. Manche Klaviere
+      // und Handymikrofone liefern kaum Hammergeräusch – darum reicht der schnelle Anstieg.
       const hammer = this.hammerZeiten.some((h) => h >= e.t - 0.1 && h <= e.t + 0.08);
-      if (!hammer && streng) { weg('kein anschlag'); continue; }
+      const schnell = e.anstieg <= this.anstiegMax + 1e-6;
+      if (!hammer && !schnell && (!erw || (this.nurKlavier && this.zielAnschlag))) { weg('kein anschlag'); continue; }
       // Nur Klavier: viel leiser als die gelernten Klaviertöne → Geräusch aus dem Raum
       if (this.klavier !== null && e.spitze < this.klavier - this.abstandKlavier - (erw ? 10 : 0)) { weg('zu leise'); continue; }
       e.erwartet = erw;
       e.wert = e.spitze;
+      this.merke(zeit, 'erkannt', erw);
       neu.push(e);
     }
     this.wartend = bleiben;

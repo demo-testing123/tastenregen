@@ -136,10 +136,11 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
  * Spiel nach einem Versuch weiter auf denselben Schritt, spielt er ihn nochmal.
  * Gemessen wird, ob das Lied zu Ende kommt und wie oft nachgespielt werden musste.
  */
-function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400, handy = false, rauschen = 0.0005, echt = false, stoerung = null } = {}) {
+function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktion = 0.15, nochmalNach = 1.0, maxSek = 400, handy = false, rauschen = 0.0005, echt = false, stoerung = null, hammer = 1, anschlagMs = 3, empf = 5 } = {}) {
   const spiel = new Spiel(lied, modi);
   spiel.tempo = tempo;
   const h = new Hoerer(sr);
+  h.setzeEmpfindlichkeit(empf);
   const rnd = zufall(seed);
   const audio = new Float32Array(Math.ceil(maxSek * sr));
   for (let i = 0; i < audio.length; i++) audio[i] = rauschen * (rnd() * 2 - 1);
@@ -154,7 +155,7 @@ function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktio
   const naechste = noten.map((n, i) => { for (let j = i + 1; j < noten.length; j++) if (noten[j].midi === n.midi) return noten[j].t; return Infinity; });
   const spiele = (n, i, jetzt, faktor = 1) => {
     const d = Math.min(Math.min(n.d, 4), naechste[i] - n.t - 0.08 * tempo) / tempo;
-    klavierNote(audio, sr, { midi: n.midi, t: jetzt + reaktion, d: Math.max(0.08, d * faktor), vel: n.vel ?? 90 }, rnd, 0.2, { echt });
+    klavierNote(audio, sr, { midi: n.midi, t: jetzt + reaktion, d: Math.max(0.08, d * faktor), vel: n.vel ?? 90 }, rnd, 0.2, { echt, hammer, anschlagMs });
   };
   const N = h.fenster;
   const buf = new Float32Array(N);
@@ -597,6 +598,18 @@ async function alle() {
   await mitspieler('Handy (Pegelregelung): Mitspieler Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { handy: true });
 
   await mitspieler('Nur Klavier: Mitspieler mit echtem Klavierklang, Clair de Lune Takt 1–14 (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { echt: true });
+  // Manches Klavier (oder Digitalpiano) und manches Handy liefern kaum Hammergeräusch
+  await mitspieler('Nur Klavier: Klavier ohne Hammergeräusch, weicher Einsatz, Raumrauschen – Mitspieler Entchen', entchen, ['ueben'], 1, 0.05, { echt: true, hammer: 0, anschlagMs: 15, rauschen: 0.002, maxSek: 60 });
+  await mitspieler('Nur Klavier: Klavier ohne Hammergeräusch – Mitspieler Clair de Lune Takt 1–14 (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15, { echt: true, hammer: 0, anschlagMs: 15, rauschen: 0.002 });
+  await pruefe('Nur Klavier: sehr leise ohne Hammergeräusch, Empfindlichkeit 10 – Töne, die dran sind', () => {
+    const noten = folge([60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65, 64, 62, 60], { vel: 22, abstand: 0.6, dauer: 0.5 });
+    const audio = klavier(SR, noten, noten[noten.length - 1].t + 1.5, { echt: true, hammer: 0, anschlagMs: 15, rauschen: 0.002, seed: 21 });
+    const h = new Hoerer(SR);
+    h.setzeEmpfindlichkeit(10);
+    const ev = hoereAb(h, audio, SR, { vorher: (t) => { h.erwartet = new Set(noten.filter((n) => n.t > t - 0.6 && n.t < t + 0.5).map((n) => n.midi)); } });
+    const r = vergleiche(noten, ev);
+    return { ok: r.verpasst.length <= 1, detail: bericht(r) };
+  });
   // Das Gespräch überdeckt einzelne Töne – das passiert auch ohne Klavier-Filter (dann nachspielen)
   await mitspieler('Nur Klavier: Mitspieler Entchen, nebenbei Gespräch und Geräusche', entchen, ['ueben'], 1, 0.15, {
     stoerung: mische(stimme(SR, 60, { flach: true, seed: 31, pegel: 0.03 }), geraeusche(SR, 60, { seed: 32, pegel: 0.04 })), maxSek: 60,

@@ -475,7 +475,10 @@ async function mikroUmschalten() {
       if (spitze > 0.98) mikro.zuLaut = jetztSek();
       // Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger.
       mikro.hoerer.erwartet = einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null;
+      const tA = performance.now();
       const ev = mikro.hoerer.verarbeite(buf, jetztSek());
+      // Rechenzeit auf diesem Gerät mitteln (für den Mikrofon-Check)
+      mikro.rechenzeit = mikro.rechenzeit === undefined ? performance.now() - tA : 0.95 * mikro.rechenzeit + 0.05 * (performance.now() - tA);
       for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
     }, 25);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
@@ -544,6 +547,27 @@ function zeigeMikroCheck() {
     ul.append(n >= 3
       ? zeile(`Klavier gelernt (${n} Töne) – deutlich leisere Geräusche werden ignoriert`, 'gut')
       : zeile('Klavier noch nicht gelernt – spiel ein paar Töne aus dem Lied'));
+  }
+  if (mikro.rechenzeit !== undefined) {
+    const ms = mikro.rechenzeit;
+    ul.append(zeile(`Rechenzeit ${ms.toFixed(1)} ms je Messung (${Math.round((ms / 25) * 100)} %)${ms > 12 ? ' – das Gerät ist knapp, andere Apps schließen hilft' : ''}`, ms > 12 ? 'warn' : null));
+  }
+  // Was hat der Hörer in den letzten 30 s mit Tönen gemacht, die dran waren?
+  const GRUND = {
+    'nicht mehr stark': 'zu kurz', gleitet: 'Tonhöhe gleitet', 'verklingt (kurz)': 'verklingt zu schnell',
+    'verklingt (lang)': 'verklingt zu schnell', 'teiltöne': 'zu wenig Obertöne', 'kein anschlag': 'kein Anschlag',
+    'zu leise': 'leiser als dein Klavier',
+  };
+  const jetzt = jetztSek();
+  const letzte = mikro.hoerer.statistik.filter((x) => jetzt - x.zeit < 30);
+  if (letzte.length) {
+    const dran = letzte.filter((x) => x.erw);
+    const zahl = {};
+    for (const x of dran) if (x.grund !== 'erkannt') { const g = GRUND[x.grund] || x.grund; zahl[g] = (zahl[g] || 0) + 1; }
+    const erkannt = dran.filter((x) => x.grund === 'erkannt').length;
+    const weg = Object.entries(zahl).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${n}× ${g}`).join(', ');
+    const fremd = letzte.filter((x) => !x.erw && x.grund !== 'erkannt').length;
+    ul.append(zeile(`Letzte 30 s: ${erkannt} Töne erkannt${weg ? ' · nicht gezählt: ' + weg : ''}${fremd ? ` · ${fremd} Geräusche/fremde Töne ignoriert` : ''}`));
   }
   info.replaceChildren(ul);
 }
