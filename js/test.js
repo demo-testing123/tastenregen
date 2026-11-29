@@ -215,7 +215,7 @@ async function alle() {
   });
 
   await pruefe('Eingebaute Lieder haben die richtige Taktzahl', async () => {
-    const soll = { entchen: 10, freude: 8 };
+    const soll = { entchen: 10, freude: 8, 'menuett-g': 16, greensleeves: 33, 'canon-in-d': 29, 'fuer-elise': 17, 'praeludium-c': 20 };
     const ist = {};
     for (const id of Object.keys(soll)) ist[id] = (await ladeEingebaut(EINGEBAUT.find((e) => e.id === id))).takte.length;
     return { ok: Object.keys(soll).every((k) => soll[k] === ist[k]), detail: Object.keys(soll).map((k) => `${k}: ${ist[k]} (soll ${soll[k]})`).join(', ') };

@@ -2,15 +2,8 @@
 import { leseMidi, midiZuLied } from './midi.js';
 import { leseNotation } from './notation.js';
 
+// Reihenfolge nach Schwierigkeit: leicht → mittel → schwer
 export const EINGEBAUT = [
-  {
-    id: 'clair-de-lune',
-    titel: 'Clair de Lune',
-    komponist: 'Claude Debussy',
-    stufe: 'schwer',
-    datei: 'lieder/clair_de_lune.mid',
-    info: 'Suite bergamasque, 3. Satz · Mutopia Project, gemeinfrei',
-  },
   {
     id: 'entchen',
     titel: 'Alle meine Entchen',
@@ -33,6 +26,159 @@ R: E4 E F G | G F E D | C C D E | E:1.5 D:0.5 D:2
 R: E E F G | G F E D | C C D E | D:1.5 C:0.5 C:2
 L: C3:4 | G2:4 | C3:4 | G2:4
 L: C3:4 | G2:4 | C3:4 | G2:2 C3:2`,
+  },
+  {
+    id: 'menuett-g',
+    titel: 'Menuett in G',
+    komponist: 'Christian Petzold',
+    stufe: 'mittel',
+    info: 'Aus dem Notenbüchlein für Anna Magdalena Bach, 1. Teil · 3/4',
+    // Eigenes Arrangement: Melodie wie im Original, Bass vereinfacht.
+    text: `Tempo: 100
+Takt: 3/4
+R: D5 G4:0.5 A4:0.5 H4:0.5 C5:0.5 | D5 G4 G4 | E5 C5:0.5 D5:0.5 E5:0.5 Fis5:0.5 | G5 G4 G4
+R: C5 D5:0.5 C5:0.5 H4:0.5 A4:0.5 | H4 C5:0.5 H4:0.5 A4:0.5 G4:0.5 | Fis4 G4:0.5 A4:0.5 H4:0.5 G4:0.5 | A4:3
+R: D5 G4:0.5 A4:0.5 H4:0.5 C5:0.5 | D5 G4 G4 | E5 C5:0.5 D5:0.5 E5:0.5 Fis5:0.5 | G5 G4 G4
+R: C5 D5:0.5 C5:0.5 H4:0.5 A4:0.5 | H4 C5:0.5 H4:0.5 A4:0.5 G4:0.5 | A4 H4:0.5 A4:0.5 G4:0.5 Fis4:0.5 | G4:3
+L: G3:3 | H3:3 | C4:3 | H3:3 | A3:3 | G3:3 | D3:3 | D3 Fis3 A3
+L: G3:3 | H3:3 | C4:3 | H3:3 | A3:3 | G3:3 | D3:2 Fis3:1 | G2:3`,
+  },
+  {
+    id: 'greensleeves',
+    titel: 'Greensleeves',
+    komponist: 'Volkslied aus England',
+    stufe: 'mittel',
+    info: 'Melodie rechts, gebrochene Akkorde links · 3/4',
+    // Eigenes Arrangement: Strophe und Refrain, links Grundton–Quinte–Oktave.
+    text: `Tempo: 90
+Takt: 3/4
+# Auftakt
+R: -:2 A4
+R: C5:2 D5 | E5:1.5 F5:0.5 E5 | D5:2 H4 | G4:1.5 A4:0.5 H4 | C5:2 A4 | A4:1.5 Gis4:0.5 A4 | H4:2 Gis4 | E4:2 A4
+R: C5:2 D5 | E5:1.5 F5:0.5 E5 | D5:2 H4 | G4:1.5 A4:0.5 H4 | C5:1.5 H4:0.5 A4 | Gis4:1.5 Fis4:0.5 Gis4 | A4:6
+# Refrain
+R: G5:3 | G5:1.5 Fis5:0.5 E5 | D5:2 H4 | G4:1.5 A4:0.5 H4 | C5:2 A4 | A4:1.5 Gis4:0.5 A4 | H4:2 Gis4 | E4:3
+R: G5:3 | G5:1.5 Fis5:0.5 E5 | D5:2 H4 | G4:1.5 A4:0.5 H4 | C5:1.5 H4:0.5 A4 | Gis4:1.5 Fis4:0.5 Gis4 | A4:6
+L: -:3 | A2 E3 A3 | C3 G3 C4 | G2 D3 G3 | E2 H2 E3 | A2 E3 A3 | A2 E3 A3 | E2 H2 Gis3 | E2 H2 Gis3
+L: A2 E3 A3 | C3 G3 C4 | G2 D3 G3 | E2 H2 E3 | A2 E3 A3 | E2 H2 Gis3 | A2 E3 A3 | A2 E3 A3
+L: C3 G3 C4 | E2 H2 E3 | G2 D3 G3 | E2 H2 E3 | A2 E3 A3 | A2 E3 A3 | E2 H2 Gis3 | E2 H2 Gis3
+L: C3 G3 C4 | E2 H2 E3 | G2 D3 G3 | E2 H2 E3 | A2 E3 A3 | E2 H2 Gis3 | A2 E3 A3 | A2+A3:3`,
+  },
+  {
+    id: 'canon-in-d',
+    titel: 'Canon in D',
+    komponist: 'Johann Pachelbel',
+    stufe: 'mittel',
+    info: 'Bass in Halben links, rechts 6 Variationen bis zu Achteln und Terzen',
+    // Eigenes, vereinfachtes Arrangement. Akkordfolge je 4 Takte:
+    // D – A – h – fis – G – D – G – A, der Bass wiederholt sie die ganze Zeit.
+    text: `Tempo: 100
+Takt: 4/4
+# Einleitung: Bass allein
+R: -:16
+# 1: Halbe
+R: Fis5:2 E5:2 | D5:2 Cis5:2 | H4:2 A4:2 | H4:2 Cis5:2
+# 2: Halbe, tiefer
+R: D5:2 Cis5:2 | H4:2 A4:2 | G4:2 Fis4:2 | G4:2 E4:2
+# 3: Viertel
+R: D4 Fis4 A4 G4 | Fis4 D4 Fis4 E4 | D4 H3 D4 A4 | G4 H4 A4 G4
+# 4: Viertel und Achtel
+R: Fis5 E5:0.5 D5:0.5 E5 Cis5:0.5 A4:0.5 | D5 Cis5:0.5 H4:0.5 Cis5 A4:0.5 Fis4:0.5
+R: H4 A4:0.5 G4:0.5 A4 Fis4:0.5 D4:0.5 | G4 H4:0.5 D5:0.5 Cis5 E5:0.5 A5:0.5
+# 5: Terzen
+R: D5+Fis5:2 Cis5+E5:2 | H4+D5:2 A4+Cis5:2 | G4+H4:2 Fis4+A4:2 | G4+H4:2 A4+Cis5:2
+# 6: Viertel, eine Oktave höher
+R: D5 Fis5 A5 G5 | Fis5 D5 Fis5 E5 | D5 H4 D5 A5 | G5 H5 A5 G5
+# Schluss
+R: Fis5+A5+D6:4
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D3:2 A2:2 | H2:2 Fis2:2 | G2:2 D2:2 | G2:2 A2:2
+L: D2+D3:4`,
+  },
+  {
+    id: 'fuer-elise',
+    titel: 'Für Elise',
+    komponist: 'Ludwig van Beethoven',
+    stufe: 'mittel',
+    info: 'Thema mit Wiederholung · 3/8 mit Sechzehnteln',
+    // Das bekannte Thema (Takt 1–8, wiederholt), Noten wie im Original.
+    text: `Tempo: 66
+Takt: 3/8
+# Auftakt
+R: -:1 E5:0.25 Dis5:0.25
+R: E5:0.25 Dis5:0.25 E5:0.25 H4:0.25 D5:0.25 C5:0.25 | A4:0.5 -:0.25 C4:0.25 E4:0.25 A4:0.25 | H4:0.5 -:0.25 E4:0.25 Gis4:0.25 H4:0.25 | C5:0.5 -:0.25 E4:0.25 E5:0.25 Dis5:0.25
+R: E5:0.25 Dis5:0.25 E5:0.25 H4:0.25 D5:0.25 C5:0.25 | A4:0.5 -:0.25 C4:0.25 E4:0.25 A4:0.25 | H4:0.5 -:0.25 E4:0.25 C5:0.25 H4:0.25 | A4:0.5 -:0.5 E5:0.25 Dis5:0.25
+# Wiederholung
+R: E5:0.25 Dis5:0.25 E5:0.25 H4:0.25 D5:0.25 C5:0.25 | A4:0.5 -:0.25 C4:0.25 E4:0.25 A4:0.25 | H4:0.5 -:0.25 E4:0.25 Gis4:0.25 H4:0.25 | C5:0.5 -:0.25 E4:0.25 E5:0.25 Dis5:0.25
+R: E5:0.25 Dis5:0.25 E5:0.25 H4:0.25 D5:0.25 C5:0.25 | A4:0.5 -:0.25 C4:0.25 E4:0.25 A4:0.25 | H4:0.5 -:0.25 E4:0.25 C5:0.25 H4:0.25 | A4:1.5
+L: -:1.5
+L: -:1.5 | A2:0.25 E3:0.25 A3:0.25 -:0.75 | E2:0.25 E3:0.25 Gis3:0.25 -:0.75 | A2:0.25 E3:0.25 A3:0.25 -:0.75
+L: -:1.5 | A2:0.25 E3:0.25 A3:0.25 -:0.75 | E2:0.25 E3:0.25 Gis3:0.25 -:0.75 | A2:0.25 E3:0.25 A3:0.25 -:0.75
+L: -:1.5 | A2:0.25 E3:0.25 A3:0.25 -:0.75 | E2:0.25 E3:0.25 Gis3:0.25 -:0.75 | A2:0.25 E3:0.25 A3:0.25 -:0.75
+L: -:1.5 | A2:0.25 E3:0.25 A3:0.25 -:0.75 | E2:0.25 E3:0.25 Gis3:0.25 -:0.75 | A2:0.25 E3:0.25 A3:0.25 -:0.75`,
+  },
+  {
+    id: 'praeludium-c',
+    titel: 'Präludium in C',
+    komponist: 'Johann Sebastian Bach',
+    stufe: 'mittel',
+    info: 'BWV 846, Takt 1–19 mit Schlussakkord · gebrochene Akkorde',
+    // Takt 1–19 wie im Original: links die zwei Basstöne, rechts das gebrochene Muster.
+    text: `Tempo: 66
+Takt: 4/4
+R: -:0.5 G4:0.25 C5:0.25 E5:0.25 G4:0.25 C5:0.25 E5:0.25 -:0.5 G4:0.25 C5:0.25 E5:0.25 G4:0.25 C5:0.25 E5:0.25
+R: -:0.5 A4:0.25 D5:0.25 F5:0.25 A4:0.25 D5:0.25 F5:0.25 -:0.5 A4:0.25 D5:0.25 F5:0.25 A4:0.25 D5:0.25 F5:0.25
+R: -:0.5 G4:0.25 D5:0.25 F5:0.25 G4:0.25 D5:0.25 F5:0.25 -:0.5 G4:0.25 D5:0.25 F5:0.25 G4:0.25 D5:0.25 F5:0.25
+R: -:0.5 G4:0.25 C5:0.25 E5:0.25 G4:0.25 C5:0.25 E5:0.25 -:0.5 G4:0.25 C5:0.25 E5:0.25 G4:0.25 C5:0.25 E5:0.25
+R: -:0.5 A4:0.25 E5:0.25 A5:0.25 A4:0.25 E5:0.25 A5:0.25 -:0.5 A4:0.25 E5:0.25 A5:0.25 A4:0.25 E5:0.25 A5:0.25
+R: -:0.5 Fis4:0.25 A4:0.25 D5:0.25 Fis4:0.25 A4:0.25 D5:0.25 -:0.5 Fis4:0.25 A4:0.25 D5:0.25 Fis4:0.25 A4:0.25 D5:0.25
+R: -:0.5 G4:0.25 D5:0.25 G5:0.25 G4:0.25 D5:0.25 G5:0.25 -:0.5 G4:0.25 D5:0.25 G5:0.25 G4:0.25 D5:0.25 G5:0.25
+R: -:0.5 E4:0.25 G4:0.25 C5:0.25 E4:0.25 G4:0.25 C5:0.25 -:0.5 E4:0.25 G4:0.25 C5:0.25 E4:0.25 G4:0.25 C5:0.25
+R: -:0.5 E4:0.25 G4:0.25 C5:0.25 E4:0.25 G4:0.25 C5:0.25 -:0.5 E4:0.25 G4:0.25 C5:0.25 E4:0.25 G4:0.25 C5:0.25
+R: -:0.5 D4:0.25 Fis4:0.25 C5:0.25 D4:0.25 Fis4:0.25 C5:0.25 -:0.5 D4:0.25 Fis4:0.25 C5:0.25 D4:0.25 Fis4:0.25 C5:0.25
+R: -:0.5 D4:0.25 G4:0.25 H4:0.25 D4:0.25 G4:0.25 H4:0.25 -:0.5 D4:0.25 G4:0.25 H4:0.25 D4:0.25 G4:0.25 H4:0.25
+R: -:0.5 E4:0.25 G4:0.25 Cis5:0.25 E4:0.25 G4:0.25 Cis5:0.25 -:0.5 E4:0.25 G4:0.25 Cis5:0.25 E4:0.25 G4:0.25 Cis5:0.25
+R: -:0.5 D4:0.25 A4:0.25 D5:0.25 D4:0.25 A4:0.25 D5:0.25 -:0.5 D4:0.25 A4:0.25 D5:0.25 D4:0.25 A4:0.25 D5:0.25
+R: -:0.5 D4:0.25 F4:0.25 H4:0.25 D4:0.25 F4:0.25 H4:0.25 -:0.5 D4:0.25 F4:0.25 H4:0.25 D4:0.25 F4:0.25 H4:0.25
+R: -:0.5 C4:0.25 G4:0.25 C5:0.25 C4:0.25 G4:0.25 C5:0.25 -:0.5 C4:0.25 G4:0.25 C5:0.25 C4:0.25 G4:0.25 C5:0.25
+R: -:0.5 A3:0.25 C4:0.25 F4:0.25 A3:0.25 C4:0.25 F4:0.25 -:0.5 A3:0.25 C4:0.25 F4:0.25 A3:0.25 C4:0.25 F4:0.25
+R: -:0.5 A3:0.25 C4:0.25 F4:0.25 A3:0.25 C4:0.25 F4:0.25 -:0.5 A3:0.25 C4:0.25 F4:0.25 A3:0.25 C4:0.25 F4:0.25
+R: -:0.5 G3:0.25 H3:0.25 F4:0.25 G3:0.25 H3:0.25 F4:0.25 -:0.5 G3:0.25 H3:0.25 F4:0.25 G3:0.25 H3:0.25 F4:0.25
+R: -:0.5 G3:0.25 C4:0.25 E4:0.25 G3:0.25 C4:0.25 E4:0.25 -:0.5 G3:0.25 C4:0.25 E4:0.25 G3:0.25 C4:0.25 E4:0.25
+R: E4+G4+C5:4
+L: C4:0.25 E4:1.75 C4:0.25 E4:1.75
+L: C4:0.25 D4:1.75 C4:0.25 D4:1.75
+L: H3:0.25 D4:1.75 H3:0.25 D4:1.75
+L: C4:0.25 E4:1.75 C4:0.25 E4:1.75
+L: C4:0.25 E4:1.75 C4:0.25 E4:1.75
+L: C4:0.25 D4:1.75 C4:0.25 D4:1.75
+L: H3:0.25 D4:1.75 H3:0.25 D4:1.75
+L: H3:0.25 C4:1.75 H3:0.25 C4:1.75
+L: A3:0.25 C4:1.75 A3:0.25 C4:1.75
+L: D3:0.25 A3:1.75 D3:0.25 A3:1.75
+L: G3:0.25 H3:1.75 G3:0.25 H3:1.75
+L: G3:0.25 B3:1.75 G3:0.25 B3:1.75
+L: F3:0.25 A3:1.75 F3:0.25 A3:1.75
+L: F3:0.25 As3:1.75 F3:0.25 As3:1.75
+L: E3:0.25 G3:1.75 E3:0.25 G3:1.75
+L: E3:0.25 F3:1.75 E3:0.25 F3:1.75
+L: D3:0.25 F3:1.75 D3:0.25 F3:1.75
+L: G2:0.25 D3:1.75 G2:0.25 D3:1.75
+L: C3:0.25 E3:1.75 C3:0.25 E3:1.75
+L: C2+C3:4`,
+  },
+  {
+    id: 'clair-de-lune',
+    titel: 'Clair de Lune',
+    komponist: 'Claude Debussy',
+    stufe: 'schwer',
+    datei: 'lieder/clair_de_lune.mid',
+    info: 'Suite bergamasque, 3. Satz · Mutopia Project, gemeinfrei',
   },
 ];
 

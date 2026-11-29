@@ -6,7 +6,7 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
 
 ## Was es kann
 
-- **Lieder:** eigene MIDI-Dateien (`.mid`), Beispiel *Clair de Lune* (Debussy), *Alle meine Entchen*, *Ode an die Freude* – oder Noten selbst eintippen.
+- **Lieder:** eigene MIDI-Dateien (`.mid`) oder Noten selbst eintippen. Eingebaut, nach Schwierigkeit: *Alle meine Entchen* (leicht), *Ode an die Freude*, *Menuett in G* (Petzold), *Greensleeves*, *Canon in D* (Pachelbel), *Für Elise* (Beethoven) und *Präludium in C* (Bach, alle mittel), *Clair de Lune* (Debussy, schwer).
 - **Eingänge:** Mikrofon (akustisches Klavier), Digitalpiano über USB-/Bluetooth-MIDI, Computertastatur oder Klick auf die Tasten.
 - **Wartemodus:** Die nächste Note bleibt an der Linie stehen und leuchtet auf der Klaviatur, bis sie gespielt wird.
 - **Stand merken:** Je Lied wird gespeichert, wo du warst. Beim Öffnen steht „Weiter bei Takt …“.
@@ -57,4 +57,6 @@ Mikrofon und MIDI brauchen `https://` oder `localhost`. Unter Windows: `start-lo
 
 - *Clair de Lune* (Suite bergamasque, L. 75): MIDI vom [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778), gesetzt von Keith OHara nach der Ausgabe E. Fromont (1905), **gemeinfrei**. Datei unverändert in `lieder/clair_de_lune.mid`.
 - *Alle meine Entchen* (Kinderlied) und *Ode an die Freude* (Beethoven): gemeinfreie Melodien, selbst notiert.
+- *Canon in D* (Pachelbel, um 1680): gemeinfrei, eigenes vereinfachtes Arrangement für Klavier (Bass links, sechs Variationen rechts).
+- *Menuett in G* (Petzold, Notenbüchlein für Anna Magdalena Bach, 1725), *Für Elise* (Beethoven, Thema), *Präludium in C* (Bach, BWV 846, Takt 1–19) und *Greensleeves* (englisches Volkslied): gemeinfrei, selbst notiert, teils mit vereinfachter linker Hand.
 - Alles andere: eigener Code ohne Fremdbibliotheken.
