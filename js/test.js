@@ -665,6 +665,62 @@ async function alle() {
   await umfangTest('Echter Klavierklang: hohe Töne C6–A7 nach Tönen aus der Mitte', [84, 86, 88, 89, 91, 93, 95, 96, 98, 100, 101, 103, 105]);
   await umfangTest('Echter Klavierklang: hohe Töne kurz und mit lautem Hammerklopfen', [84, 86, 88, 89, 91, 93, 95, 96, 98, 100], { d: 0.2, klang: { hammer: 4 } });
 
+  await pruefe('Hintergrund-Erkennung: Worker liefert dieselben Anschläge wie der Hörer im Hauptthread', async () => {
+    const noten = folge([60, 64, 67, 72, 67, 64, 60, 62, 62, 65], { abstand: 0.45, dauer: 0.4 });
+    const audio = klavier(SR, noten, noten[noten.length - 1].t + 1, { seed: 8 });
+    const direkt = hoereAb(new Hoerer(SR), audio, SR).map((e) => `${e.midi}@${e.t.toFixed(3)}${e.oberton ? 'o' : ''}`);
+    const worker = new Worker(new URL('./hoerer-worker.js', import.meta.url), { type: 'module' });
+    const ev = [];
+    let antworten = 0;
+    const fertig = new Promise((ok, fehler) => {
+      worker.onerror = (e) => fehler(new Error('Worker: ' + e.message));
+      worker.onmessage = (e) => {
+        if (e.data.art === 'bereit') {
+          const hop = Math.round(SR * 0.025);
+          for (let i = 0; i + hop <= audio.length; i += hop) worker.postMessage({ art: 'stueck', daten: audio.slice(i, i + hop), zeit: (i + hop) / SR });
+        } else if (e.data.art === 'ergebnis') {
+          ev.push(...e.data.ev);
+          if (++antworten === Math.floor(audio.length / Math.round(SR * 0.025))) ok();
+        }
+      };
+    });
+    worker.postMessage({ art: 'neu', sr: SR, empf: 5, nurKlavier: true, pegelArt: 'absolut', klavierListe: [], aufholen: false });
+    await Promise.race([fertig, new Promise((_, f) => setTimeout(() => f(new Error('Zeitüberschreitung')), 20000))]);
+    worker.terminate();
+    const imWorker = ev.map((e) => `${e.midi}@${e.t.toFixed(3)}${e.oberton ? 'o' : ''}`);
+    const gleich = imWorker.join(' ') === direkt.join(' ');
+    return { ok: gleich && direkt.length >= noten.length, detail: `${imWorker.length} Anschläge im Worker, ${direkt.length} im Hauptthread, ${gleich ? 'identisch' : 'verschieden: ' + imWorker.slice(0, 6).join(' ') + ' / ' + direkt.slice(0, 6).join(' ')}` };
+  });
+
+  await pruefe('Hintergrund-Erkennung: AudioWorklet teilt den Ton lückenlos in 25-ms-Stücke', async () => {
+    const sr = 48000, sek = 1;
+    const ctx = new OfflineAudioContext(1, sr * sek, sr);
+    await ctx.audioWorklet.addModule(new URL('./mikro-worklet.js', import.meta.url));
+    const signal = ctx.createBuffer(1, sr * sek, sr);
+    const d = signal.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.sin(i * 0.01) * 0.5 + (i % 997) / 9970;
+    const quelle = ctx.createBufferSource();
+    quelle.buffer = signal;
+    const hop = Math.round(sr * 0.025);
+    const knoten = new AudioWorkletNode(ctx, 'tastenregen-mikro', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { hop } });
+    const kanal = new MessageChannel();
+    const stuecke = [];
+    kanal.port2.onmessage = (e) => stuecke.push(e.data);
+    knoten.port.postMessage({ port: kanal.port1 }, [kanal.port1]);
+    quelle.connect(knoten);
+    knoten.connect(ctx.destination);
+    quelle.start();
+    await ctx.startRendering();
+    await new Promise((r) => setTimeout(r, 300));
+    const zusammen = new Float32Array(stuecke.length * hop);
+    stuecke.forEach((s, i) => zusammen.set(s.daten, i * hop));
+    let abw = 0;
+    for (let i = 0; i < zusammen.length; i++) abw = Math.max(abw, Math.abs(zusammen[i] - d[i]));
+    const abstand = stuecke.length > 1 ? stuecke[1].zeit - stuecke[0].zeit : 0;
+    const ok = stuecke.length === Math.floor((sr * sek) / hop) && abw < 1e-6 && Math.abs(abstand - 0.025) < 1e-6;
+    return { ok, detail: `${stuecke.length} Stücke à ${hop} Werte, Abstand ${(abstand * 1000).toFixed(1)} ms, größte Abweichung ${abw.toExponential(1)}` };
+  });
+
   await pruefe('Aufnahme für Fehlersuche: WAV mit Protokoll schreiben und wieder lesen', () => {
     const a = new Float32Array(4800);
     for (let i = 0; i < a.length; i++) a[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 48000);

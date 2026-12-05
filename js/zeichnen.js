@@ -106,13 +106,15 @@ export class Leinwand {
   }
 
   /** Weiche Bewegung zum Ziel-Ausschnitt. */
+  /** Ausschnitt weiter zum Ziel schieben. true, wenn sich etwas bewegt hat. */
   bewege(dt) {
     const ds = this.zielStart - this.start, da = this.zielAnzahl - this.anzahl;
-    if (ds === 0 && da === 0) return; // nichts zu tun – Tasten nicht neu berechnen
+    if (ds === 0 && da === 0) return false; // nichts zu tun – Tasten nicht neu berechnen
     const k = 1 - Math.exp(-dt / 0.22);
     if (Math.abs(ds) < 0.002 && Math.abs(da) < 0.002) { this.start = this.zielStart; this.anzahl = this.zielAnzahl; }
     else { this.start += ds * k; this.anzahl += da * k; }
     this.anordnen();
+    return true;
   }
 
   /** Farbverläufe hängen nur von der Höhe ab – einmal erzeugen statt in jedem Bild. */

@@ -1,7 +1,7 @@
 // Tastenregen – Bedienung, Eingänge (Mikrofon, MIDI, Tastatur) und Spielschleife.
 import { Leinwand, FARBEN } from './zeichnen.js';
 import { Spiel } from './spiel.js';
-import { Hoerer } from './hoeren.js';
+import { Erkennung } from './erkennung.js';
 import { Aufnahme, MAX_SEK } from './aufnahme.js';
 import { Klang } from './klang.js';
 import { notenName, leseNotation, kurzHash } from './notation.js';
@@ -289,14 +289,23 @@ function schritt(now) {
     if (spiel.fertig && spiel.zeit >= lied.dauer - 0.05 && !fertigGezeigt) fertig();
   }
   if (lied && spiel && !leinwand.passtGanz) folgeNoten();
-  leinwand.bewege(dt);
+  const bewegt = leinwand.bewege(dt);
+  aktualisiereErwartet();
+  aktualisiereAnzeige(jetzt);
+  // Steht alles still (Pause, nichts leuchtet, nichts fliegt), reichen 4 Bilder pro Sekunde –
+  // das schont am Handy Akku und Prozessor (und lässt der Tonerkennung mehr Luft).
+  const ruhig = !laeuft && !bewegt && !leuchtetNoch(jetzt) && !combo?.effekte.length && !combo?.funken.length;
+  if (ruhig && now - letzteZeichnung < 250) return;
+  letzteZeichnung = now;
   leinwand.zeichne({
     lied, spiel, modi, sichtSek: einst.sicht, namen: einst.namen, licht, jetzt,
     combo: combo && einst.modus !== 'anhoeren' && (laeuft || combo.punkte > 0) ? combo : null,
     modus: einst.modus, farbe, zeit: spiel ? spiel.zeit : 0,
   });
-  aktualisiereAnzeige(jetzt);
 }
+
+let letzteZeichnung = 0;
+const leuchtetNoch = (jetzt) => { for (const l of licht.values()) if (l.bis > jetzt) return true; return false; };
 
 /**
  * Schmaler Bildschirm: die Klaviatur zeigt den Bereich der nächsten Noten.
@@ -350,9 +359,19 @@ function fertig() {
   $('dlgFertig').showModal();
 }
 
+/** Nach einer Übung: die nächste derselben Gruppe (nach der letzten die erste der nächsten Gruppe). */
+let naechsteUebung = null;
+function findeNaechsteUebung() {
+  const i = UEBUNGEN.indexOf(liedEintrag);
+  return i >= 0 && i + 1 < UEBUNGEN.length ? UEBUNGEN[i + 1] : null;
+}
+
 // Ergebnis einer Übung: Sterne, Punkte, beste Combo – und ob es ein neuer Rekord ist
 function zeigeComboErgebnis() {
   const box = $('fertigCombo');
+  naechsteUebung = combo ? findeNaechsteUebung() : null;
+  $('btnNaechste').hidden = !naechsteUebung;
+  if (naechsteUebung) $('btnNaechste').textContent = `▶ ${naechsteUebung.titel}`;
   if (!combo || !combo.schritte) { box.hidden = true; return; }
   const sterne = combo.sterne();
   const genau = Math.round(((combo.zahl.perfekt + combo.zahl.gut) / combo.schritte) * 100);
@@ -488,7 +507,7 @@ function eingabe(midi, quelle, extra = {}) {
 async function mikroUmschalten() {
   if (mikro) {
     if (aufnahme) beendeAufnahme();
-    clearInterval(mikro.timer);
+    mikro.hoerer.stoppe();
     mikro.stream.getTracks().forEach((t) => t.stop());
     mikro.quelle.disconnect();
     mikro = null;
@@ -510,31 +529,16 @@ async function mikroUmschalten() {
     const quelle = ctx.createMediaStreamSource(stream);
     const spur = stream.getAudioTracks()[0];
     const geraet = spur?.getSettings ? spur.getSettings() : {};
-    const hoerer = neuerHoerer(ctx.sampleRate, geraet);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = hoerer.fenster;
-    analyser.smoothingTimeConstant = 0;
-    quelle.connect(analyser);
-    const buf = new Float32Array(analyser.fftSize);
-    const neu = Math.round(ctx.sampleRate * 0.025);
-    const timer = setInterval(() => {
-      analyser.getFloatTimeDomainData(buf);
-      // Übersteuert? (nur die neuesten Werte ansehen)
-      let spitze = 0;
-      for (let i = buf.length - neu; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > spitze) spitze = a; }
-      if (spitze > 0.98) mikro.zuLaut = jetztSek();
-      // Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger.
-      mikro.hoerer.erwartet = einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null;
-      mikro.hoerer.ziel = einst.nurKlavier && spiel ? spiel.zielToene() : null;
-      const tA = performance.now();
-      const ev = mikro.hoerer.verarbeite(buf, jetztSek());
-      // Rechenzeit auf diesem Gerät mitteln (für den Mikrofon-Check)
-      mikro.rechenzeit = mikro.rechenzeit === undefined ? performance.now() - tA : 0.95 * mikro.rechenzeit + 0.05 * (performance.now() - tA);
-      if (aufnahme) protokolliere(ev);
-      for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
-    }, 25);
+    // Regelt das Gerät die Lautstärke selbst, zählt der Abstand zum Rauschen statt des Pegels.
+    const pegelArt = geraet?.autoGainControl === true ? 'relativ' : 'absolut';
+    // Tonerkennung im Hintergrund (AudioWorklet + Worker), sonst im Hauptthread
+    const hoerer = new Erkennung(ctx, quelle, {
+      empf: einst.empf, nurKlavier: einst.nurKlavier, pegelArt, klavierListe: gemerkterKlavierpegel(pegelArt, ctx.sampleRate),
+    }, mikroErgebnis);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
-    mikro = { ctx, stream, quelle, analyser, hoerer, timer, geraet, name: spur?.label || '', zuLaut: -Infinity };
+    mikro = { ctx, stream, quelle, hoerer, geraet, name: spur?.label || '', zuLaut: -Infinity };
+    aktualisiereErwartet();
+    await hoerer.starte();
     // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
     stream.getAudioTracks()[0]?.addEventListener('ended', () => {
       if (mikro?.stream === stream) { mikroUmschalten(); toast('Das Mikrofon ist nicht mehr verfügbar.', 4000); }
@@ -555,19 +559,31 @@ async function mikroUmschalten() {
   }
 }
 
+/** Neue Anschläge vom Mikrofon (aus dem Hintergrund-Thread oder dem Rückfall im Hauptthread). */
+function mikroErgebnis({ ev, spitze }) {
+  if (!mikro) return;
+  if (spitze > 0.98) mikro.zuLaut = jetztSek();
+  if (aufnahme) protokolliere(ev);
+  for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
+}
+
+/** Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger. */
+function aktualisiereErwartet() {
+  if (!mikro) return;
+  mikro.hoerer.setzeErwartet(
+    einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null,
+    einst.nurKlavier && spiel ? spiel.zielToene() : null,
+  );
+}
+
 // Wie laut das Klavier am Mikrofon ankommt, wird gelernt und gemerkt (gleicher Platz fürs Handy).
 const KLAVIER_SPEICHER = 'tastenregen.klavierpegel';
-function neuerHoerer(sampleRate, geraet) {
-  const h = new Hoerer(sampleRate);
-  h.setzeEmpfindlichkeit(einst.empf);
-  h.nurKlavier = einst.nurKlavier;
-  // Regelt das Gerät die Lautstärke selbst, zählt der Abstand zum Rauschen statt des Pegels.
-  h.pegelArt = geraet?.autoGainControl === true ? 'relativ' : 'absolut';
+function gemerkterKlavierpegel(pegelArt, sampleRate) {
   try {
     const g = JSON.parse(localStorage.getItem(KLAVIER_SPEICHER));
-    if (g && g.art === h.pegelArt && g.sr === sampleRate) h.setzeKlavier(g.liste);
+    if (g && g.art === pegelArt && g.sr === sampleRate) return g.liste || [];
   } catch { /* nichts gemerkt */ }
-  return h;
+  return [];
 }
 let klavierGemerkt = 0;
 function lerneKlavier(wert) {
@@ -617,7 +633,7 @@ function beendeAufnahme(voll = false) {
     format: 'tastenregen-aufnahme-1', datum: new Date().toISOString(), sr: aufnahme.sr, sekunden: +aufnahme.sekunden.toFixed(2),
     geraet: mikro?.geraet, mikrofon: mikro?.name, browser: navigator.userAgent,
     einst: { empf: einst.empf, nurKlavier: einst.nurKlavier, nachsichtig: einst.nachsichtig, tempo: einst.tempo, modus: einst.modus },
-    lied: lied?.titel, liedId: liedEintrag?.id, hand, pegelArt: h?.pegelArt, klavier: h?.klavierListe, rechenzeit: mikro?.rechenzeit,
+    lied: lied?.titel, liedId: liedEintrag?.id, hand, pegelArt: h?.pegelArt, klavier: h?.klavierListe, rechenzeit: h?.rechenzeit, hintergrund: h?.imHintergrund, ausgelassen: h?.ausgelassen,
   };
   const name = `tastenregen-aufnahme-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`;
   aufnahmeDatei = new File([aufnahme.blob(meta)], name, { type: 'audio/wav' });
@@ -673,9 +689,11 @@ function zeigeMikroCheck() {
       ? zeile(`Klavier gelernt (${n} Töne) – deutlich leisere Geräusche werden ignoriert`, 'gut')
       : zeile('Klavier noch nicht gelernt – spiel ein paar Töne aus dem Lied'));
   }
-  if (mikro.rechenzeit !== undefined) {
-    const ms = mikro.rechenzeit;
-    ul.append(zeile(`Rechenzeit ${ms.toFixed(1)} ms je Messung (${Math.round((ms / 25) * 100)} %)${ms > 12 ? ' – das Gerät ist knapp, andere Apps schließen hilft' : ''}`, ms > 12 ? 'warn' : null));
+  if (mikro.hoerer.rechenzeit !== undefined) {
+    const ms = mikro.hoerer.rechenzeit;
+    const wo = mikro.hoerer.imHintergrund ? 'im Hintergrund' : 'im Hauptthread';
+    const aus = mikro.hoerer.ausgelassen ? ` · ${mikro.hoerer.ausgelassen} Messungen ausgelassen` : '';
+    ul.append(zeile(`Rechenzeit ${ms.toFixed(1)} ms je Messung (${Math.round((ms / 25) * 100)} %, ${wo})${aus}${ms > 12 ? ' – das Gerät ist knapp, andere Apps schließen hilft' : ''}`, ms > 12 ? 'warn' : null));
   }
   // Was hat der Hörer in den letzten 30 s mit Tönen gemacht, die dran waren?
   const GRUND = {
@@ -720,8 +738,7 @@ setInterval(() => {
 $('btnEinpegeln').onclick = () => {
   if (!mikro) return;
   localStorage.removeItem(KLAVIER_SPEICHER);
-  mikro.hoerer = neuerHoerer(mikro.ctx.sampleRate, mikro.geraet);
-  if (aufnahme) mikro.hoerer.protokoll = [];
+  mikro.hoerer.neuEinpegeln();
   if (aufnahme) aufnahme.notiere({ z: jetztSek(), a: 'einpegeln' });
   toast('Neu einpegeln – bitte 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen.', 4000);
 };
@@ -948,6 +965,7 @@ $('dlgFertig').addEventListener('close', () => {
   const w = $('dlgFertig').returnValue;
   if (w === 'nochmal') { anfang(); spiel.fehler = 0; spielSek = 0; starte(); }
   if (w === 'lieder') { zeigeLiederliste(); $('dlgLieder').showModal(); }
+  if (w === 'naechste' && naechsteUebung) oeffneEingebaut(naechsteUebung.id);
 });
 
 // Vollbild (wo der Browser es kann – nicht auf dem iPhone)
@@ -959,7 +977,7 @@ if (document.fullscreenEnabled) {
 }
 
 // ---------- Start ----------
-function groesse() { leinwand.groesse(); }
+function groesse() { leinwand.groesse(); letzteZeichnung = 0; }
 window.addEventListener('resize', groesse);
 window.addEventListener('orientationchange', () => setTimeout(groesse, 250));
 document.addEventListener('visibilitychange', () => {

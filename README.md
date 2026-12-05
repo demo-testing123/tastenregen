@@ -64,6 +64,8 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
 
 ## Wie die Tonerkennung arbeitet
 
+Die Erkennung läuft im Hintergrund: Ein AudioWorklet reicht das Mikrofonsignal lückenlos in 25-ms-Stücken an einen eigenen Worker-Thread weiter (`js/mikro-worklet.js`, `js/hoerer-worker.js`, `js/erkennung.js`). So bremst das Zeichnen die Messung nicht, und es geht kein Ton verloren, wenn der Bildschirm kurz hakt. Kommt ein langsames Handy nicht hinterher, lässt der Worker einzelne Messungen aus, statt sich zu verspäten. Ältere Browser rechnen wie bisher im Hauptthread. Steht das Spiel still, zeichnet Tastenregen nur noch 4 Bilder pro Sekunde, das schont Akku und Prozessor.
+
 Etwa 40-mal pro Sekunde werden zwei Spektren berechnet: ein langes Fenster (~170 ms) für die Tonhöhe und ein kurzes (~85 ms) für den Anschlag. Für jede der 88 Tasten werden Grundton und Obertöne gesucht. Ein Ton zählt, wenn seine Obertöne plötzlich ansteigen, sein Grundton als schmale Spitze zu hören ist und er nicht nur der Oberton eines gleichzeitig gespielten tieferen Tons ist. Dadurch klappen auch Akkorde und wiederholte Töne.
 
 Am Mikrofon lassen sich Oktaven kaum unterscheiden. Darum reicht dort bei Akkorden ein Treffer je Tonname, und mit „Akkorde nachsichtig“ genügt nach kurzer Zeit die Hälfte der Töne. Töne, die sich durch Obertöne erklären lassen, zählen nicht als Fehler.
