@@ -285,6 +285,32 @@ async function alle() {
     return { ok: maxAbw / maxWert < 1e-5, detail: `größte Abweichung ${(maxAbw / maxWert).toExponential(1)} (relativ)` };
   });
 
+  await pruefe('Spektrum: Radix-4-FFT stimmt mit direkt gerechneter DFT überein (gerade und ungerade Bitzahl, aufgefüllt)', () => {
+    let maxKomplex = 0, maxBetrag = 0;
+    for (const N of [256, 512, 1024]) {
+      const x = new Float32Array(N);
+      for (let i = 0; i < N; i++) x[i] = Math.sin(i * 0.31) + 0.3 * Math.cos(i * 1.7 + 0.2) + ((i * 7) % 11) / 30;
+      // komplex, voll besetzt
+      const f = new FFT(N);
+      for (let i = 0; i < N; i++) { f.re[i] = x[i]; f.im[i] = x[(i * 5) % N] * 0.5; }
+      f.transformiere();
+      // reell, zweite Hälfte aufgefüllt (so rechnet die Erkennung)
+      const r = new RFFT(N), mag = new Float32Array(N / 2), w = new Float32Array(N / 2).fill(1);
+      r.betrag(x.subarray(0, N / 2), N / 2, w, mag);
+      for (let k = 0; k < N; k++) {
+        let re = 0, im = 0, rr = 0, ri = 0;
+        for (let j = 0; j < N; j++) {
+          const a = (-2 * Math.PI * ((j * k) % N)) / N, c = Math.cos(a), s = Math.sin(a), xi = x[(j * 5) % N] * 0.5;
+          re += x[j] * c - xi * s; im += x[j] * s + xi * c;
+          if (j < N / 2) { rr += x[j] * c; ri += x[j] * s; }
+        }
+        maxKomplex = Math.max(maxKomplex, Math.hypot(re - f.re[k], im - f.im[k]) / N);
+        if (k < N / 2) maxBetrag = Math.max(maxBetrag, Math.abs((Math.hypot(rr, ri) * 4) / (N / 2) - mag[k]));
+      }
+    }
+    return { ok: maxKomplex < 1e-9 && maxBetrag < 1e-5, detail: `N = 256, 512, 1024: komplex ${maxKomplex.toExponential(1)}, Betrag ${maxBetrag.toExponential(1)}` };
+  });
+
   await pruefe('Rechenzeit der Tonerkennung pro Messung (40 Messungen/s)', () => {
     const audio = klavier(SR, [{ midi: 60, t: 0.5, d: 3 }, { midi: 64, t: 0.5, d: 3 }, { midi: 67, t: 0.5, d: 3 }], 5, { seed: 1 });
     const h = new Hoerer(SR);

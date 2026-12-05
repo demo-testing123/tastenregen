@@ -413,10 +413,16 @@ function aktualisiereAnzeige(jetzt) {
     $('fehlerAnzeige').textContent = fehler;
     $('gehoert').textContent = hText;
   }
-  if (mikro) {
-    const p = Math.max(0, Math.min(1, (mikro.hoerer.pegel + 70) / 55));
-    $('pegelBalken').style.width = (p * 100).toFixed(0) + '%';
-  }
+  if (mikro) setzePegelBalken(Math.max(0, Math.min(1, (mikro.hoerer.pegel + 70) / 55)));
+}
+
+// Pegelbalken nur bei Änderung anfassen (und über transform – das braucht kein neues Layout)
+let pegelBalkenWert = -1;
+function setzePegelBalken(p) {
+  const w = Math.round(p * 100);
+  if (w === pegelBalkenWert) return;
+  pegelBalkenWert = w;
+  $('pegelBalken').style.transform = `scaleX(${w / 100})`;
 }
 
 function aktualisiereKnoepfe() {
@@ -513,7 +519,7 @@ async function mikroUmschalten() {
     mikro = null;
     $('btnMikro').classList.remove('an');
     $('btnMikro').querySelector('span').textContent = 'Mikrofon';
-    $('pegelBalken').style.width = '0';
+    setzePegelBalken(0);
     $('btnEinpegeln').disabled = true;
     $('btnAufnahme').disabled = true;
     if (!laeuft) wachHalten(false);

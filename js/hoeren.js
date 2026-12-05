@@ -49,18 +49,15 @@ const HALTEN = 0.1; // so lange warten, bis klar ist, welcher Ton der echte ist 
 const HALTEN_FREMD = 0.2; // Töne, die gerade nicht im Lied dran sind, länger prüfen
 const GLEITEN_MAX = 8; // Cent: so wenig darf sich die Tonhöhe in der Haltezeit ändern (Klavier: unter 8, Stimme: meist mehr)
 
-/** Komplexe FFT (Radix 2, vorwärts) auf den eigenen Feldern re/im. */
+/**
+ * Komplexe FFT (vorwärts) auf den eigenen Feldern re/im. Radix 4: halb so viele
+ * Durchgänge über die Daten und ein Viertel weniger Multiplikationen als Radix 2.
+ */
 export class FFT {
   constructor(n) {
     this.n = n;
-    this.cos = new Float64Array(n / 2);
-    this.sin = new Float64Array(n / 2);
-    for (let i = 0; i < n / 2; i++) {
-      this.cos[i] = Math.cos((2 * Math.PI * i) / n);
-      this.sin[i] = Math.sin((2 * Math.PI * i) / n);
-    }
-    this.rev = new Uint32Array(n);
     const bits = Math.log2(n);
+    this.rev = new Uint32Array(n);
     for (let i = 0; i < n; i++) {
       let r = 0;
       for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
@@ -68,6 +65,21 @@ export class FFT {
     }
     this.re = new Float64Array(n);
     this.im = new Float64Array(n);
+    // Bei ungerader Bitzahl zuerst ein Radix-2-Durchgang, dann Radix 4 mit
+    // Blocklänge L → 4L. Drehfaktoren je Durchgang am Stück: W^k, W^2k, W^3k (W = e^(−2πi/4L)).
+    this.radix2 = bits % 2 === 1;
+    this.paesse = [];
+    for (let L = this.radix2 ? 2 : 1; 4 * L <= n; L *= 4) {
+      const w = new Float64Array(6 * L);
+      for (let k = 0; k < L; k++) {
+        for (let r = 1; r <= 3; r++) {
+          const a = (2 * Math.PI * r * k) / (4 * L);
+          w[6 * k + 2 * r - 2] = Math.cos(a);
+          w[6 * k + 2 * r - 1] = Math.sin(a);
+        }
+      }
+      this.paesse.push({ L, w });
+    }
   }
 
   transformiere() {
@@ -79,17 +91,57 @@ export class FFT {
         t = im[i]; im[i] = im[j]; im[j] = t;
       }
     }
-    for (let size = 2; size <= n; size <<= 1) {
-      const half = size >> 1;
-      const step = n / size;
-      for (let i = 0; i < n; i += size) {
-        for (let j = i, k = 0; j < i + half; j++, k += step) {
-          const l = j + half;
-          const c = this.cos[k], s = this.sin[k];
-          const tre = re[l] * c + im[l] * s;
-          const tim = -re[l] * s + im[l] * c;
-          re[l] = re[j] - tre; im[l] = im[j] - tim;
-          re[j] += tre; im[j] += tim;
+    this.rechne(false);
+  }
+
+  /**
+   * Die Werte stehen schon in bitumgekehrter Reihenfolge. halbLeer: Die zweite
+   * Hälfte der Eingabe war null (aufgefüllt) – dann sind alle ungeraden Plätze
+   * null und werden gar nicht erst gelesen.
+   */
+  rechne(halbLeer) {
+    const n = this.n, re = this.re, im = this.im;
+    let p = 0;
+    if (this.radix2) {
+      for (let i = 0; i < n; i += 2) {
+        const ar = re[i], ai = im[i];
+        if (halbLeer) { re[i + 1] = ar; im[i + 1] = ai; continue; }
+        const br = re[i + 1], bi = im[i + 1];
+        re[i] = ar + br; im[i] = ai + bi;
+        re[i + 1] = ar - br; im[i + 1] = ai - bi;
+      }
+    } else if (halbLeer) {
+      // erster Radix-4-Durchgang (L = 1, alle Drehfaktoren 1), Plätze 1 und 3 sind null
+      for (let i = 0; i < n; i += 4) {
+        const ar = re[i], ai = im[i], cr = re[i + 2], ci = im[i + 2];
+        re[i] = ar + cr; im[i] = ai + ci;
+        re[i + 2] = ar - cr; im[i + 2] = ai - ci;
+        re[i + 1] = ar + ci; im[i + 1] = ai - cr;
+        re[i + 3] = ar - ci; im[i + 3] = ai + cr;
+      }
+      p = 1;
+    }
+    for (; p < this.paesse.length; p++) {
+      const { L, w } = this.paesse[p];
+      const L4 = 4 * L;
+      for (let b = 0; b < n; b += L4) {
+        for (let k = 0, o = 0; k < L; k++, o += 6) {
+          // Blöcke in bitumgekehrter Ordnung: Reste 0, 2, 1, 3 der zerlegten Folge
+          const i0 = b + k, i1 = i0 + L, i2 = i1 + L, i3 = i2 + L;
+          const c1 = w[o], s1 = w[o + 1], c2 = w[o + 2], s2 = w[o + 3], c3 = w[o + 4], s3 = w[o + 5];
+          const ar = re[i0], ai = im[i0];
+          let xr = re[i1], xi = im[i1];
+          const br = xr * c2 + xi * s2, bi = xi * c2 - xr * s2;
+          xr = re[i2]; xi = im[i2];
+          const cr = xr * c1 + xi * s1, ci = xi * c1 - xr * s1;
+          xr = re[i3]; xi = im[i3];
+          const dr = xr * c3 + xi * s3, di = xi * c3 - xr * s3;
+          const t0r = ar + br, t0i = ai + bi, t1r = ar - br, t1i = ai - bi;
+          const t2r = cr + dr, t2i = ci + di, t3r = cr - dr, t3i = ci - di;
+          re[i0] = t0r + t2r; im[i0] = t0i + t2i;
+          re[i2] = t0r - t2r; im[i2] = t0i - t2i;
+          re[i1] = t1r + t3i; im[i1] = t1i - t3r;
+          re[i3] = t1r - t3i; im[i3] = t1i + t3r;
         }
       }
     }
@@ -113,20 +165,26 @@ export class RFFT {
     }
   }
 
-  /** Betrag der letzten `laenge` Werte mit Fenster (Rest mit Nullen aufgefüllt), Bins 0 … n/2-1. */
-  betrag(samples, laenge, fenster, out) {
-    const m = this.m, re = this.fft.re, im = this.fft.im;
+  /**
+   * Betrag der letzten `laenge` Werte mit Fenster (Rest mit Nullen aufgefüllt), Bins 0 … bins-1
+   * (Standard: alle bis n/2-1; die Erkennung braucht nur die bis ~6 kHz).
+   */
+  betrag(samples, laenge, fenster, out, bins = out.length) {
+    const m = this.m, re = this.fft.re, im = this.fft.im, rev = this.fft.rev;
     const off = samples.length - laenge;
     const halb = laenge >> 1;
+    // gleich an die bitumgekehrten Plätze schreiben – spart das Umsortieren
     for (let k = 0; k < halb; k++) {
-      const i = 2 * k;
-      re[k] = samples[off + i] * fenster[i];
-      im[k] = samples[off + i + 1] * fenster[i + 1];
+      const i = 2 * k, j = rev[k];
+      re[j] = samples[off + i] * fenster[i];
+      im[j] = samples[off + i + 1] * fenster[i + 1];
     }
-    for (let k = halb; k < m; k++) { re[k] = 0; im[k] = 0; }
-    this.fft.transformiere();
+    // Ist die zweite Hälfte aufgefüllt (so bei der Erkennung), muss sie nicht genullt werden
+    const halbLeer = halb <= m >> 1;
+    for (let k = halb, bis = halbLeer ? m >> 1 : m; k < bis; k++) { re[rev[k]] = 0; im[rev[k]] = 0; }
+    this.fft.rechne(halbLeer);
     const skal = 2 / laenge; // ein Sinus der Amplitude A ergibt etwa A (Hann: Faktor 0,5 → 4/N, halbiert durch das Entpacken)
-    const n = Math.min(out.length, m);
+    const n = Math.min(out.length, m, bins);
     for (let k = 0; k < n; k++) {
       const j = k === 0 ? 0 : m - k;
       const a = re[k], b = im[k], c = re[j], d = im[j];
@@ -267,6 +325,14 @@ export class Hoerer {
         kurz.push({ lo: Math.max(1, mitte - breite), hi: mitte + breite, w: 1 / (1 + 0.15 * (h - hStart)), ungerade: h % 2 === 1 });
       }
       this.tasten.push({ m, f0, lang, kurz, fein, hStart });
+    }
+    // Nur die Bins ausrechnen, die gebraucht werden (bis ~6 kHz statt bis zur halben Abtastrate):
+    // lang: Teiltöne samt Umgebung (+6) und Feinmessung (+1), kurz: Teiltöne, beide: Grundpegel-Band
+    this.binsLang = this.bandL[1];
+    this.binsKurz = this.bandK[1];
+    for (const t of this.tasten) {
+      for (const p of t.lang) this.binsLang = Math.max(this.binsLang, p.hi + 7);
+      for (const p of t.kurz) this.binsKurz = Math.max(this.binsKurz, p.hi + 1);
     }
     // Ein Klavierton hat mehrere klare Teiltöne – Rauschen trifft zufällig höchstens einen
     this.tonNoetig = new Uint8Array(128);
@@ -419,8 +485,8 @@ export class Hoerer {
     for (let i = samples.length - n20; i < samples.length; i++) q += samples[i] * samples[i];
     this.pegel = 10 * Math.log10(q / n20 + 1e-12);
 
-    this.fftLang.betrag(samples, this.fenster, this.wLang, this.magLang);
-    this.fftKurz.betrag(samples, this.kurz, this.wKurz, this.magKurz);
+    this.fftLang.betrag(samples, this.fenster, this.wLang, this.magLang, this.binsLang);
+    this.fftKurz.betrag(samples, this.kurz, this.wKurz, this.magKurz, this.binsKurz);
     const mL = this.magLang, mK = this.magKurz;
     // Alle Stärken relativ zum Grundpegel des Spektrums: Dreht die automatische
     // Pegelregelung eines Handys alles lauter, ändert sich daran nichts.
@@ -474,8 +540,9 @@ export class Hoerer {
         kurz += t.w * p;
         this.teil[m * MAXH + j] = db(p) - gK;
       }
-      const s = db(summe) - gL;
-      this.roh[m] = db(summe);
+      const roh = db(summe);
+      const s = roh - gL;
+      this.roh[m] = roh;
       this.staerke[m] = s;
       this.grund[m] = db(g) - gL;
       this.kurzS[m] = db(kurz) - gK;
