@@ -3,7 +3,6 @@
 export class Klang {
   constructor() {
     this.ctx = null;
-    this.aktiv = new Set();
   }
 
   bereit() {

@@ -283,12 +283,10 @@ export class Hoerer {
     this.tonal = new Uint8Array(128);
     this.tonZahl = new Uint8Array(128);  // wie viele der ersten 4 Teiltöne schmale Spitzen sind
     this.h1da = new Uint8Array(128);
-    this.grundIdx = new Uint8Array(128);
     this.klang = new Uint8Array(128);
     this.wieder = new Uint8Array(128);
     this.kandidat = new Float64Array(128).fill(-1e9);
     this.kandRef = new Float32Array(128);
-    this.kandHammer = new Float32Array(128);
     this.anschlag = new Float64Array(128).fill(-1e9);
     this.teil = new Float32Array(128 * MAXH).fill(-180);
     this.verlaufT = new Float64Array(VERLAUF).fill(-1e9);
@@ -299,13 +297,11 @@ export class Hoerer {
     this.minTeil = new Float32Array(MAXH);
     this.halten = HALTEN;
     this.gleitenMax = GLEITEN_MAX;
-    this.grundpegel = null;
     this.gpVerlauf = [];
     this.gpSek = 0.3;
     this.letztesRohK = null;
     this.hammerZeit = -1e9;
     this.hammerSprung = 2; // dB von einer Messung zur nächsten
-    this.hammerWert = 0;
     this.hammerZeiten = [];
     this.normieren = true;
     // Vom Spiel gesetzt: Töne, die gerade dran sind. Alles andere wird strenger
@@ -435,13 +431,12 @@ export class Hoerer {
     while (this.gpVerlauf.length > 1 && zeit - this.gpVerlauf[0].t > this.gpSek) this.gpVerlauf.shift();
     let gL = Infinity, gK = Infinity;
     for (const g of this.gpVerlauf) { if (g.l < gL) gL = g.l; if (g.k < gK) gK = g.k; }
-    this.grundpegel = [gL, gK];
     // Anschlagsgeräusch: Der Hammer hebt das Rauschen zwischen den Tönen sprunghaft
     // an (mehrere dB von einer Messung zur nächsten). Eine Schwebung zweier Saiten
     // oder eine Pegelregelung (wenige dB pro Sekunde) tut das nicht.
     const sprung = this.letztesRohK === null ? 0 : rohK - this.letztesRohK;
     if (sprung >= this.hammerSprung) {
-      this.hammerZeit = zeit; this.hammerWert = sprung;
+      this.hammerZeit = zeit;
       this.hammerZeiten.push(zeit);
     }
     while (this.hammerZeiten.length && zeit - this.hammerZeiten[0] > 1) this.hammerZeiten.shift();
@@ -451,7 +446,7 @@ export class Hoerer {
     let maxS = -180;
     for (const taste of this.tasten) {
       const m = taste.m;
-      let summe = 0, g = 0, ton = 0, gIdx = 0, zahl = 0, p1 = 0, schmal1 = false;
+      let summe = 0, g = 0, ton = 0, zahl = 0, p1 = 0, schmal1 = false;
       for (let h = 0; h < taste.lang.length; h++) {
         const t = taste.lang[h];
         const p = spitze(mL, t.lo, t.hi);
@@ -463,7 +458,7 @@ export class Hoerer {
           if (h === 0) { p1 = p; schmal1 = schmal; }
           // Im Bass schneidet das Handymikrofon den Grundton ab: dort zählen die ersten drei Teiltöne
           if (h < (m < 48 ? 3 : 2)) {
-            if (p > g) { g = p; gIdx = h; }
+            if (p > g) g = p;
             if (schmal && p > ton) ton = p;
           }
         }
@@ -472,7 +467,6 @@ export class Hoerer {
       this.tonZahl[m] = zahl;
       // Eigener, klarer Grundton? (Stimme, Geschirr ja – eine Scheintaste unter einem Klavierton nicht)
       this.h1da[m] = schmal1 && p1 >= 0.3 * g ? 1 : 0;
-      this.grundIdx[m] = gIdx;
       let kurz = 0;
       for (let j = 0; j < taste.kurz.length; j++) {
         const t = taste.kurz[j];
@@ -487,7 +481,6 @@ export class Hoerer {
       this.kurzS[m] = db(kurz) - gK;
       if (s > maxS) maxS = s;
     }
-    this.maxStaerke = maxS;
 
     const einlauf = seit < 0.6;
     const aufBoden = 1 - Math.exp(-dt / (seit < 5 ? 2 : 8)); // Grundrauschen steigt langsam nach
@@ -551,7 +544,6 @@ export class Hoerer {
           this.kandRef[m] = Math.pow(10, minK / 20);
           // klang die Taste schon vorher? Dann ist es ein erneuter Anschlag
           this.wieder[m] = this.klang[m];
-          this.kandHammer[m] = zeit - this.hammerZeit <= 0.1 ? this.hammerWert : 0;
         }
         this.ueber[m] = 1;
       } else if (anstieg < this.schwelleAnstieg * 0.5) {
@@ -581,7 +573,7 @@ export class Hoerer {
         kv.push([zeit, k]);
         this.wartend.push({
           midi: m, t: this.kandidat[m], bestaetigt: zeit, staerke: s, ref: this.kandRef[m], zuwachs: 0,
-          oberton: false, deutlich: true, wieder: !!this.wieder[m], eltern: null, hammer: this.kandHammer[m],
+          oberton: false, deutlich: true, wieder: !!this.wieder[m], eltern: null,
           spitze: this.pegelWert(m), kurzSpitze, langSpitze, kv, basis: db(this.kandRef[m]),
           // Tonhöhe der ersten Teiltöne genau merken: gleitet sie bis zur Freigabe,
           // war es eine Stimme o. Ä.

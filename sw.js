@@ -1,6 +1,6 @@
 // Offline-Speicher für Tastenregen: zuerst immer das Netz (frische Version),
 // ohne Netz die zuletzt geladene Fassung.
-const SPEICHER = 'tastenregen-v6';
+const SPEICHER = 'tastenregen-v7';
 const DATEIEN = [
   './',
   'index.html',
@@ -42,15 +42,20 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const anfrage = e.request;
   if (anfrage.method !== 'GET' || new URL(anfrage.url).origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(anfrage)
-      .then((antwort) => {
-        if (antwort.ok) {
-          const kopie = antwort.clone();
-          caches.open(SPEICHER).then((c) => c.put(anfrage, kopie));
-        }
-        return antwort;
-      })
-      .catch(() => caches.match(anfrage, { ignoreSearch: true }).then((a) => a || caches.match('index.html'))),
-  );
+  // Netz zuerst (frische Version) – aber bei schlechtem Netz höchstens 2,5 s warten,
+  // dann die gespeicherte Fassung. Das Netz aktualisiert den Speicher im Hintergrund weiter.
+  const ausNetz = fetch(anfrage).then((antwort) => {
+    if (antwort.ok) {
+      const kopie = antwort.clone();
+      caches.open(SPEICHER).then((c) => c.put(anfrage, kopie));
+    }
+    return antwort;
+  });
+  e.waitUntil(ausNetz.catch(() => {}));
+  e.respondWith((async () => {
+    const gespeichert = await caches.match(anfrage, { ignoreSearch: true });
+    if (!gespeichert) return ausNetz.catch(() => caches.match('index.html'));
+    const frist = new Promise((fertig) => setTimeout(() => fertig(gespeichert), 2500));
+    return Promise.race([ausNetz.catch(() => gespeichert), frist]);
+  })());
 });

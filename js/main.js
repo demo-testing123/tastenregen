@@ -537,6 +537,7 @@ async function mikroUmschalten() {
     }, mikroErgebnis);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
     mikro = { ctx, stream, quelle, hoerer, geraet, name: spur?.label || '', zuLaut: -Infinity };
+    erwartetSchluessel = '';
     aktualisiereErwartet();
     await hoerer.starte();
     // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
@@ -568,8 +569,13 @@ function mikroErgebnis({ ev, spitze }) {
 }
 
 /** Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger. */
+let erwartetSchluessel = '';
 function aktualisiereErwartet() {
   if (!mikro) return;
+  // nur neu berechnen, wenn sich Schritt oder Liedzeit (auf 0,1 s) geändert haben
+  const schluessel = spiel ? `${lied.id}|${hand}|${spiel.schritt}|${Math.round(spiel.zeit * 10)}|${einst.nurKlavier}|${spiel.tempo}` : `-|${einst.nurKlavier}`;
+  if (schluessel === erwartetSchluessel) return;
+  erwartetSchluessel = schluessel;
   mikro.hoerer.setzeErwartet(
     einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null,
     einst.nurKlavier && spiel ? spiel.zielToene() : null,
