@@ -2,7 +2,7 @@
 // jeder Note (1 = Daumen … 5 = kleiner Finger, gilt für beide Hände).
 // Alles eigene Übungen, außer „Hanon Nr. 1“ nach Charles-Louis Hanon (1873, gemeinfrei).
 // Swing (Blues): Achtel lang–kurz als 2/3 + 1/3 eines Schlags.
-// gruppe: 'finger' oder 'blues' – danach sortiert die Liedauswahl.
+// gruppe: 'finger', 'links' oder 'blues' – danach sortiert die Liedauswahl.
 
 // Zwölftakt-Blues in C: C C C C | F F C C | G F C G
 const BLUES = ['C', 'C', 'C', 'C', 'F', 'F', 'C', 'C', 'G', 'F', 'C', 'G'];
@@ -150,6 +150,114 @@ R: H3/1:0.5 G4/5:0.5 F4/4:0.5 G4/5:0.5 H3/1:0.5 G4/5:0.5 F4/4:0.5 G4/5:0.5
 R: C4/1+E4/3+G4/5:4
 L: C3/1:4 | F2/5:4 | G2/4:4 | C3/1:4
 L: C3/1:4 | F2/5:4 | G2/4:4 | C3/1:4`,
+  },
+
+  // ---------- Linke Hand: von Quinten bis zum Um-Pah-Bass ----------
+  {
+    id: 'links-quinten',
+    gruppe: 'links',
+    titel: 'Links 1 · Quinten greifen',
+    komponist: 'Linke Hand',
+    stufe: 'leicht',
+    info: 'Kleiner Finger und Daumen zusammen: C–G, F–C, G–D · die Handform bleibt gleich',
+    text: `Tempo: 72
+Takt: 4/4
+L: C3/5+G3/1:4 | F2/5+C3/1:4 | G2/5+D3/1:4 | C3/5+G3/1:4
+L: C3/5+G3/1:2 F2/5+C3/1:2 | C3/5+G3/1:2 G2/5+D3/1:2 | F2/5+C3/1:2 G2/5+D3/1:2 | C3/5+G3/1:4`,
+  },
+  {
+    id: 'links-fuenf-g',
+    gruppe: 'links',
+    titel: 'Links 2 · Fünf Finger in G',
+    komponist: 'Linke Hand',
+    stufe: 'leicht',
+    info: 'Kleiner Finger auf G: G A H C D · auf und ab, dann mit Sprüngen',
+    text: `Tempo: 80
+Takt: 4/4
+L: G2/5 A2/4 H2/3 C3/2 | D3/1 C3/2 H2/3 A2/4 | G2/5 H2/3 A2/4 C3/2 | H2/3 D3/1 G2/5:2
+L: D3/1 H2/3 C3/2 A2/4 | H2/3 G2/5 A2/4 C3/2 | D3/1 C3/2 H2/3 A2/4 | G2/5:4`,
+  },
+  {
+    id: 'links-melodie',
+    gruppe: 'links',
+    titel: 'Links 3 · Melodie mit links: Entchen',
+    komponist: 'Linke Hand',
+    stufe: 'leicht',
+    info: 'Die linke Hand spielt die Melodie · für das A kreuzt der 2. Finger über den Daumen',
+    text: `Tempo: 90
+Takt: 4/4
+L: C3/5 D3/4 E3/3 F3/2 | G3/1:2 G3/1:2 | A3/2 A3/2 A3/2 A3/2 | G3/1:4
+L: A3/2 A3/2 A3/2 A3/2 | G3/1:4 | F3/2 F3/2 F3/2 F3/2 | E3/3:2 E3/3:2
+L: D3/4 D3/4 D3/4 D3/4 | C3/5:4`,
+  },
+  {
+    id: 'links-walzer',
+    gruppe: 'links',
+    titel: 'Links 4 · Walzer-Bass',
+    komponist: 'Linke Hand',
+    stufe: 'mittel',
+    info: 'Um-pa-pa im 3/4-Takt: Bass mit dem kleinen Finger, dann zweimal der Griff',
+    text: `Tempo: 96
+Takt: 3/4
+L: C3/5 E3/3+G3/1 E3/3+G3/1 | C3/5 F3/2+A3/1 F3/2+A3/1 | H2/5 F3/2+G3/1 F3/2+G3/1 | C3/5 E3/3+G3/1 E3/3+G3/1
+L: C3/5 F3/2+A3/1 F3/2+A3/1 | C3/5 E3/3+G3/1 E3/3+G3/1 | H2/5 F3/2+G3/1 F3/2+G3/1 | C3/5+E3/3+G3/1:3`,
+  },
+  {
+    id: 'links-tonleiter-g',
+    gruppe: 'links',
+    titel: 'Links 5 · G-Dur-Tonleiter',
+    komponist: 'Linke Hand',
+    stufe: 'mittel',
+    info: '5 4 3 2 1, dann der 3. Finger über den Daumen · auf und ab, mit Fis',
+    text: `Tempo: 80
+Takt: 4/4
+L: G2/5 A2/4 H2/3 C3/2 | D3/1 E3/3 Fis3/2 G3/1 | Fis3/2 E3/3 D3/1 C3/2 | H2/3 A2/4 G2/5:2
+L: G2/5 A2/4 H2/3 C3/2 | D3/1 E3/3 Fis3/2 G3/1 | Fis3/2 E3/3 D3/1 C3/2 | H2/3 A2/4 G2/5:2`,
+  },
+  {
+    id: 'links-alberti',
+    gruppe: 'links',
+    titel: 'Links 6 · Alberti-Bass',
+    komponist: 'Linke Hand',
+    stufe: 'mittel',
+    info: 'Unten – oben – Mitte – oben in Achteln: die klassische Begleitung (Mozart, Haydn)',
+    text: `Tempo: 72
+Takt: 4/4
+L: C3/5:0.5 G3/1:0.5 E3/3:0.5 G3/1:0.5 C3/5:0.5 G3/1:0.5 E3/3:0.5 G3/1:0.5
+L: C3/5:0.5 A3/1:0.5 F3/3:0.5 A3/1:0.5 C3/5:0.5 A3/1:0.5 F3/3:0.5 A3/1:0.5
+L: H2/5:0.5 G3/1:0.5 F3/2:0.5 G3/1:0.5 H2/5:0.5 G3/1:0.5 F3/2:0.5 G3/1:0.5
+L: C3/5:0.5 G3/1:0.5 E3/3:0.5 G3/1:0.5 C3/5+E3/3+G3/1:2
+L: C3/5:0.5 A3/1:0.5 F3/3:0.5 A3/1:0.5 C3/5:0.5 A3/1:0.5 F3/3:0.5 A3/1:0.5
+L: C3/5:0.5 G3/1:0.5 E3/3:0.5 G3/1:0.5 C3/5:0.5 G3/1:0.5 E3/3:0.5 G3/1:0.5
+L: H2/5:0.5 G3/1:0.5 F3/2:0.5 G3/1:0.5 H2/5:0.5 G3/1:0.5 F3/2:0.5 G3/1:0.5
+L: C3/5+E3/3+G3/1:4`,
+  },
+  {
+    id: 'links-oktaven',
+    gruppe: 'links',
+    titel: 'Links 7 · Oktav-Sprünge',
+    komponist: 'Linke Hand',
+    stufe: 'schwer',
+    info: 'Oktaven mit 5 und 1: die Hand bleibt gespannt und springt · C, A, F, G',
+    text: `Tempo: 72
+Takt: 4/4
+L: C2/5+C3/1:2 C2/5+C3/1:2 | A1/5+A2/1:2 A1/5+A2/1:2 | F1/5+F2/1:2 F1/5+F2/1:2 | G1/5+G2/1:2 G1/5+G2/1:2
+L: C2/5+C3/1 G1/5+G2/1 C2/5+C3/1 G1/5+G2/1 | A1/5+A2/1 E1/5+E2/1 A1/5+A2/1 E1/5+E2/1
+L: F1/5+F2/1 C2/5+C3/1 G1/5+G2/1 D2/5+D3/1 | C2/5+C3/1:4`,
+  },
+  {
+    id: 'links-umpah',
+    gruppe: 'links',
+    titel: 'Links 8 · Um-Pah-Bass',
+    komponist: 'Linke Hand',
+    stufe: 'schwer',
+    info: 'Bass unten, Akkord oben – die Hand springt bei jedem Schlag · Grundlage für Ragtime',
+    text: `Tempo: 76
+Takt: 4/4
+L: C3/5 E3/3+G3/2+C4/1 G2/5 E3/3+G3/2+C4/1 | F2/5 F3/3+A3/2+C4/1 C3/5 F3/3+A3/2+C4/1
+L: G2/5 F3/3+H3/2+D4/1 D3/5 F3/3+H3/2+D4/1 | C3/5 E3/3+G3/2+C4/1 G2/5 E3/3+G3/2+C4/1
+L: F2/5 F3/3+A3/2+C4/1 C3/5 F3/3+A3/2+C4/1 | C3/5 E3/3+G3/2+C4/1 A2/5 E3/3+G3/2+C4/1
+L: G2/5 F3/3+H3/2+D4/1 D3/5 F3/3+H3/2+D4/1 | C3/5+E3/3+G3/2+C4/1:4`,
   },
 
   // ---------- Blues: von der Form bis zum Boogie ----------

@@ -145,7 +145,11 @@ button:disabled { opacity: .45; cursor: default; }
 .liederliste .stufe { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--flaeche); color: var(--leise); }
 .liederliste .stufe.weiter { background: rgba(255, 209, 102, .15); color: var(--gold); }
 .liederliste .loeschen { padding: 0 12px; color: var(--leise); }
-#ueberUebungen, #ueberBlues { scroll-margin-top: 72px; }
+#ueberUebungen, #ueberBlues, #ueberLinks { scroll-margin-top: 72px; }
+.fertig-combo { text-align: center; margin: 4px 0 10px; }
+.fertig-combo .sterne { font-size: 40px; letter-spacing: 6px; color: var(--gold); line-height: 1.1; }
+.fertig-combo p { margin: 6px 0; }
+.fertig-combo .rekord { font-weight: 650; color: var(--gold); }
 .leer { color: var(--leise); font-size: 13px; }
 .eintippen { margin-top: 16px; }
 .eintippen summary { cursor: pointer; font-weight: 600; }

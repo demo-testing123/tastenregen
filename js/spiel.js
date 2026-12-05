@@ -27,6 +27,10 @@ export class Spiel {
     this.wartet = false;
     this.wartetSeit = null;
     this.tempo = 1; // vom Spiel gesetzt: Liedsekunden je echter Sekunde
+    // Für Combos (Übungen): melde({ art: 'schritt', abweichung, midis }) bzw. ({ art: 'fehler', midi })
+    // abweichung = Sekunden zwischen Anschlag und dem Moment, in dem die Note die Linie erreicht (– = zu früh)
+    this.melde = null;
+    this.gesprungen = false;
     this.baueSchritte();
     this.zeit = (this.schritte[0]?.t ?? 0) - VORLAUF;
     this.schritt = 0;
@@ -182,6 +186,7 @@ export class Spiel {
     // (Für das Wiederfinden der Stelle zählt der Ton trotzdem.)
     const zaehlt = !mikro || jetzt - this.letzterTreffer < AKTIV_SEK;
     if (zaehlt) this.fehler++;
+    if (zaehlt && this.melde) this.melde({ art: 'fehler', midi });
     this.fehlerSerie++;
     const sprung = this.stelleFinden ? this.sucheStelle() : null;
     return { art: zaehlt || sprung ? 'falsch' : 'ignoriert', sprung };
@@ -192,6 +197,13 @@ export class Spiel {
     // in dieser Zeit an der Linie gewartet, holt es die Zeit wieder auf, damit
     // man im Takt weiterspielen kann.
     const fertigerSchritt = this.aktuell;
+    // Wann hat (oder hätte) die Note die Linie erreicht? Für die Bewertung „Perfekt / Gut / Ok“
+    if (this.melde && fertigerSchritt) {
+      const ankunft = this.wartet && this.wartetSeit !== null
+        ? this.wartetSeit
+        : jetzt + Math.max(0, fertigerSchritt.t - this.zeit) / Math.max(1e-6, this.tempo);
+      this.melde({ art: 'schritt', abweichung: beginn - ankunft, midis: [...fertigerSchritt.midis], index: this.schritt });
+    }
     if (this.wartet && this.wartetSeit !== null) {
       const verloren = jetzt - Math.max(beginn, this.wartetSeit);
       // höchstens bis zur nächsten Note – sonst stünde sie beim Warten unter der Linie
@@ -308,6 +320,7 @@ export class Spiel {
   }
 
   springeZu(index, vorlauf = VORLAUF) {
+    this.gesprungen = true;
     this.schritt = Math.max(0, Math.min(this.schritte.length, index));
     const s = this.aktuell;
     const vorher = this.schritte[this.schritt - 1];
@@ -322,6 +335,7 @@ export class Spiel {
 
   /** An den Anfang eines Taktes (1-basiert). */
   springeZuTakt(nr) {
+    this.gesprungen = true;
     const takte = this.lied.takte;
     const k = Math.max(1, Math.min(takte.length, nr));
     const tb = takte[k - 1];
@@ -337,6 +351,7 @@ export class Spiel {
 
   /** Zu einer Liedzeit springen (Fortschrittsbalken, gespeicherter Stand). */
   springeZuZeit(t, vorlauf = 1.0) {
+    this.gesprungen = true;
     this.schritt = this.indexAb(t - 1e-6);
     const s = this.aktuell;
     this.zeit = s ? s.t - vorlauf : t;

@@ -67,6 +67,7 @@
       <button data-beispiel="entchen">🦆 Alle meine Entchen</button>
       <button data-beispiel="freude">🎶 Ode an die Freude</button>
       <button id="btnUebungen" type="button">🖐 Fingerübungen</button>
+      <button id="btnLinks" type="button">👈 Linke Hand</button>
       <button id="btnBlues" type="button">🎷 Blues</button>
     </div>
     <label class="hochladen">📂 Eigene MIDI-Datei öffnen<input type="file" id="dateiWillkommen" accept=".mid,.midi,.rmi,.kar,audio/midi,audio/x-midi"></label>
@@ -94,8 +95,11 @@
   <h3>Beispiele</h3>
   <ul id="listeEingebaut" class="liederliste"></ul>
   <h3 id="ueberUebungen">🖐 Fingerübungen</h3>
-  <p class="klein">Von leicht bis schwer, mit Fingersatz auf jeder Note: 1 = Daumen … 5 = kleiner Finger. Langsam beginnen, das Tempo erst steigern, wenn es gleichmäßig klingt.</p>
+  <p class="klein">Von leicht bis schwer, mit Fingersatz auf jeder Note: 1 = Daumen … 5 = kleiner Finger. Langsam beginnen, das Tempo erst steigern, wenn es gleichmäßig klingt. Bei allen Übungen gibt es Combos: Wer genau im Takt trifft, bekommt „Perfekt!“, ohne Fehler steigt der Multiplikator bis ×4 – am Ende gibt es bis zu drei Sterne.</p>
   <ul id="listeUebungen" class="liederliste"></ul>
+  <h3 id="ueberLinks">👈 Linke Hand</h3>
+  <p class="klein">Acht Übungen nur für links: Quinten, Melodie, Walzer- und Alberti-Bass, Tonleiter, Oktaven und Um-Pah-Bass.</p>
+  <ul id="listeLinks" class="liederliste"></ul>
   <h3 id="ueberBlues">🎷 Blues</h3>
   <p class="klein">Von der Blues-Form über Riffs, Blue Notes und Turnaround bis zu Shuffle und Boogie-Woogie. Die Achtel sind im Swing: lang–kurz.</p>
   <ul id="listeBlues" class="liederliste"></ul>
@@ -161,6 +165,11 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
 
 <dialog id="dlgFertig" class="dialog klein-dialog">
   <h2>Geschafft! 🎉</h2>
+  <div id="fertigCombo" class="fertig-combo" hidden>
+    <div id="fertigSterne" class="sterne">★★★</div>
+    <p id="fertigPunkte"></p>
+    <p id="fertigRekord" class="rekord"></p>
+  </div>
   <p id="fertigText"></p>
   <form method="dialog" class="knoepfe">
     <button value="nochmal" class="haupt">Nochmal</button>

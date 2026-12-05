@@ -15,6 +15,20 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
   5. C-Dur-Tonleiter mit Daumenuntersatz (mittel)
   6. Hanon Nr. 1 (mittel)
   7. Gebrochene Akkorde und Alberti-Bass (mittel)
+- **Linke Hand:** 8 Übungen nur für links:
+  1. Quinten greifen (leicht)
+  2. Fünf Finger in G (leicht)
+  3. Melodie mit links: Entchen (leicht)
+  4. Walzer-Bass (mittel)
+  5. G-Dur-Tonleiter (mittel)
+  6. Alberti-Bass (mittel)
+  7. Oktav-Sprünge (schwer)
+  8. Um-Pah-Bass (schwer)
+- **Combos bei allen Übungen:**
+  - Jeder Schritt wird bewertet: „Perfekt!“ genau an der Linie, sonst „Gut“ oder „Ok“.
+  - Ohne Fehler wächst die Combo, alle 8 Treffer steigt der Multiplikator bis ×4.
+  - Meilensteine bei 10, 25, 50 … mit Funken. Ein falscher Ton oder langes Zögern beendet die Combo.
+  - Am Ende Punkte und bis zu 3 Sterne. Der Rekord je Übung steht in der Liste, er zählt, wenn die Übung ohne Springen durchgespielt wird.
 - **Blues:** 10 Übungen, die Achtel im Swing (lang–kurz):
   1. Die zwölf Takte (links, leicht)
   2. Erster Blues-Riff (leicht)

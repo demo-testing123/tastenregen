@@ -8,6 +8,7 @@ import { notenName, leseNotation, kurzHash } from './notation.js';
 import { leseMidi } from './midi.js';
 import { EINGEBAUT, ladeEingebaut, eigeneLieder, speichereEigenes, loescheEigenes, ladeEigenes, zuBase64 } from './lieder.js';
 import { UEBUNGEN } from './uebungen.js';
+import { Combo, ladeRekord, speichereRekord, sterneText } from './combo.js';
 
 // Lieder und Fingerübungen, die mitgeliefert werden
 const VORLAGEN = [...EINGEBAUT, ...UEBUNGEN];
@@ -37,6 +38,7 @@ let spielSek = 0;
 let fertigGezeigt = false;
 const licht = new Map();
 let mikro = null;
+let combo = null; // nur bei Übungen: Punkte, Combo, Sterne
 let midiZugang = null;
 let gehoert = [];
 
@@ -101,6 +103,9 @@ function oeffneLied(neu, eintrag) {
   modi = modiFuer(hand);
   spiel = new Spiel(lied, modi, { stelleFinden: einst.stelleFinden, nachsichtig: einst.nachsichtig && !!mikro });
   spiel.tempo = tempoFaktor();
+  // Übungen werden spielerisch: jeder geschaffte Schritt zählt für Combo und Punkte
+  combo = UEBUNGEN.includes(eintrag) ? new Combo() : null;
+  spiel.melde = combo ? meldeCombo : null;
   laeuft = false;
   spielSek = 0;
   fertigGezeigt = false;
@@ -119,6 +124,12 @@ function oeffneLied(neu, eintrag) {
   history.replaceState(null, '', '#lied=' + encodeURIComponent(lied.id));
   zeigeBanner(stand);
   aktualisiereKnoepfe();
+}
+
+function meldeCombo(m) {
+  if (!combo || einst.modus === 'anhoeren') return;
+  if (m.art === 'schritt') combo.schritt(m.abweichung, jetztSek(), m.midis);
+  else if (m.art === 'fehler') combo.falsch(jetztSek(), m.midi);
 }
 
 function zeigeBanner(stand) {
@@ -211,9 +222,14 @@ function zeigeLiederliste() {
   const ein = $('listeEingebaut');
   ein.replaceChildren(...EINGEBAUT.map((e) =>
     eintragKnopf(e.titel, `${e.komponist} · ${e.info}`, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
-  const knopf = (e) => eintragKnopf(e.titel, e.info, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); });
+  const knopf = (e) => {
+    const r = ladeRekord(e.id);
+    const info = r ? `${sterneText(r.sterne)} Rekord ${r.punkte.toLocaleString('de-DE')} · ${e.info}` : e.info;
+    return eintragKnopf(e.titel, info, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); });
+  };
   $('listeUebungen').replaceChildren(...UEBUNGEN.filter((e) => e.gruppe === 'finger').map(knopf));
   $('listeBlues').replaceChildren(...UEBUNGEN.filter((e) => e.gruppe === 'blues').map(knopf));
+  $('listeLinks').replaceChildren(...UEBUNGEN.filter((e) => e.gruppe === 'links').map(knopf));
   const eigene = eigeneLieder();
   const liste = $('listeEigene');
   if (!eigene.length) {
@@ -276,6 +292,7 @@ function schritt(now) {
   leinwand.bewege(dt);
   leinwand.zeichne({
     lied, spiel, modi, sichtSek: einst.sicht, namen: einst.namen, licht, jetzt,
+    combo: combo && einst.modus !== 'anhoeren' && (laeuft || combo.punkte > 0) ? combo : null,
     modus: einst.modus, farbe, zeit: spiel ? spiel.zeit : 0,
   });
   aktualisiereAnzeige(jetzt);
@@ -329,7 +346,25 @@ function fertig() {
   const min = Math.floor(spielSek / 60);
   const sek = Math.round(spielSek % 60);
   $('fertigText').textContent = `„${lied.titel}“ · ${min}:${String(sek).padStart(2, '0')} min gespielt · ${spiel.fehler} ${spiel.fehler === 1 ? 'Fehler' : 'Fehler'}`;
+  zeigeComboErgebnis();
   $('dlgFertig').showModal();
+}
+
+// Ergebnis einer Übung: Sterne, Punkte, beste Combo – und ob es ein neuer Rekord ist
+function zeigeComboErgebnis() {
+  const box = $('fertigCombo');
+  if (!combo || !combo.schritte) { box.hidden = true; return; }
+  const sterne = combo.sterne();
+  const genau = Math.round(((combo.zahl.perfekt + combo.zahl.gut) / combo.schritte) * 100);
+  const alt = ladeRekord(lied.id);
+  const neu = !spiel.gesprungen && speichereRekord(lied.id, { punkte: combo.punkte, sterne, combo: combo.maxCombo });
+  $('fertigSterne').textContent = sterneText(sterne);
+  $('fertigPunkte').textContent = `${combo.punkte.toLocaleString('de-DE')} Punkte · beste Combo ${combo.maxCombo} · ${genau} % genau im Takt`;
+  $('fertigRekord').textContent = spiel.gesprungen
+    ? 'Für einen Rekord die Übung ohne Springen von vorn bis hinten spielen.'
+    : neu ? (alt ? `🏆 Neuer Rekord! (vorher ${alt.punkte.toLocaleString('de-DE')})` : '🏆 Erster Rekord!')
+      : `Rekord: ${alt.punkte.toLocaleString('de-DE')} Punkte`;
+  box.hidden = false;
 }
 
 // ---------- Anzeige ----------
@@ -409,6 +444,8 @@ function starte() {
   if (!spiel) return;
   klang.bereit();
   if (spiel.fertig) { spiel.springeZuTakt(1); spiel.fehler = 0; spielSek = 0; fertigGezeigt = false; }
+  // Übung von vorn: neue Runde für Combo und Punkte (Rekord zählt nur ohne Springen)
+  if (combo && spiel.schritt === 0) { combo.neu(); spiel.gesprungen = false; }
   $('banner').hidden = true;
   laeuft = true;
   wachHalten(true);
@@ -854,6 +891,7 @@ const zeigeAbschnitt = (id) => {
 };
 $('btnUebungen').onclick = () => zeigeAbschnitt('ueberUebungen');
 $('btnBlues').onclick = () => zeigeAbschnitt('ueberBlues');
+$('btnLinks').onclick = () => zeigeAbschnitt('ueberLinks');
 $('dateiWillkommen').onchange = (e) => oeffneDatei(e.target.files[0]);
 $('datei').onchange = (e) => oeffneDatei(e.target.files[0]);
 

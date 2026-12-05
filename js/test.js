@@ -6,6 +6,7 @@ import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
 import { schreibeWav, leseWav } from './aufnahme.js';
 import { UEBUNGEN } from './uebungen.js';
+import { Combo, bewerte } from './combo.js';
 import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme, summen, geraeusche, mische } from './testklang.js';
 
 const ergebnisse = [];
@@ -593,15 +594,49 @@ async function alle() {
       // beide Hände gleich lang (Pausen mitgezählt)
       if (laenge.R && laenge.L && Math.abs(laenge.R - laenge.L) > 1e-6) probleme.push(`${u.id}: Hände unterschiedlich lang (${laenge.R} / ${laenge.L} Schläge)`);
     }
-    const finger = UEBUNGEN.filter((u) => u.gruppe === 'finger'), blues = UEBUNGEN.filter((u) => u.gruppe === 'blues');
+    const finger = UEBUNGEN.filter((u) => u.gruppe === 'finger'), blues = UEBUNGEN.filter((u) => u.gruppe === 'blues'), links = UEBUNGEN.filter((u) => u.gruppe === 'links');
+    if (links.some((u) => /^R:/m.test(u.text))) probleme.push('Linke-Hand-Übung mit rechter Hand');
     if (new Set(UEBUNGEN.map((u) => u.id)).size !== UEBUNGEN.length) probleme.push('doppelte id');
     const stufen = (l) => l.map((u) => u.stufe[0]).join('');
-    return { ok: finger.length === 7 && blues.length === 10 && !probleme.length, detail: probleme.length ? probleme.slice(0, 4).join(' · ') : `${finger.length} Fingerübungen (${stufen(finger)}), ${blues.length} Blues (${stufen(blues)}), alle Takte voll, jede Note mit Finger 1–5` };
+    return { ok: finger.length === 7 && links.length === 8 && blues.length === 10 && !probleme.length, detail: probleme.length ? probleme.slice(0, 4).join(' · ') : `${finger.length} Fingerübungen (${stufen(finger)}), ${links.length} linke Hand (${stufen(links)}), ${blues.length} Blues (${stufen(blues)}), alle Takte voll, jede Note mit Finger 1–5` };
   });
   await pruefe('Textnoten: Ton wird so angezeigt, wie er geschrieben ist (Es, B, Des / Fis, Cis)', () => {
     const lied = bereiteVor(leseNotation('R: Es4 B4 Des5 Fis4 Cis5 E4').lied);
     const namen = lied.noten.map((n) => notenName(n.midi, { be: n.be })).join(' ');
     return { ok: namen === 'Es B Des Fis Cis E', detail: namen };
+  });
+  await pruefe('Combo: Bewertung, Multiplikator, Abbruch bei Fehler, Sterne', () => {
+    const b = [bewerte(0), bewerte(-0.15), bewerte(0.2), bewerte(-0.3), bewerte(0.8)].join(' ');
+    const c = new Combo();
+    for (let i = 0; i < 16; i++) c.schritt(0.02, i);
+    const nach16 = `Combo ${c.combo} ×${c.faktor} ${c.punkte} P`;
+    c.falsch(17, 60);
+    const nachFehler = c.combo;
+    for (let i = 0; i < 3; i++) c.schritt(0.5, 18 + i);
+    c.schritt(2.0, 22); // langes Zögern: Combo beginnt neu
+    const nachZoegern = c.combo;
+    const s = c.sterne();
+    // 16 perfekte Treffer: 7× ×1 + 8× ×2 + 1× ×3 = 2600 Punkte
+    const ok = b === 'perfekt perfekt gut gut ok' && nach16 === 'Combo 16 ×3 2600 P' && nachFehler === 0 && nachZoegern === 1 && c.maxCombo === 16 && s === 2;
+    return { ok, detail: `${b} · ${nach16} · nach Fehler ${nachFehler} · nach Zögern ${nachZoegern} · beste ${c.maxCombo} · ${s} Sterne` };
+  });
+  await pruefe('Combo: Spiel meldet, wie genau getroffen wurde (MIDI, im Takt / zu spät)', () => {
+    const s = new Spiel(entchen, ['ueben']);
+    s.tempo = 1;
+    const m = [];
+    s.melde = (x) => m.push(x);
+    let t = 0;
+    const tick = (bis) => { while (t < bis - 1e-9) { s.tick(0.01, 'warten', t); t += 0.01; } };
+    const s0 = s.schritte[0].t - s.zeit; // Sekunden bis zur ersten Note
+    tick(s0);
+    s.eingabe(60, t, { quelle: 'midi' });             // genau an der Linie
+    tick(t + (s.schritte[1].t - s.schritte[0].t) + 1.0);
+    s.eingabe(62, t, { quelle: 'midi' });             // 1 s zu spät (Spiel hat gewartet)
+    s.eingabe(63, t + 0.02, { quelle: 'midi' });      // falsch
+    const ab = m.filter((x) => x.art === 'schritt').map((x) => x.abweichung);
+    const fehler = m.filter((x) => x.art === 'fehler').length;
+    const ok = ab.length === 2 && Math.abs(ab[0]) < 0.03 && Math.abs(ab[1] - 1.0) < 0.05 && fehler === 1;
+    return { ok, detail: `Abweichungen ${ab.map((x) => runde(x)).join(' / ')} s · Fehler gemeldet: ${fehler}` };
   });
   await pruefe('Fingersatz in der Notenschreibweise: „C4/1+E4/3:2“', () => {
     const { lied, fehler } = leseNotation('R: C4/1+E4/3:2 G4/5 F4');
@@ -699,6 +734,8 @@ async function alle() {
   await mitspieler('Fingerübung per Mikrofon: Hanon Nr. 1, beide Hände in Oktaven', await uebung('ueb-hanon'), ['ueben', 'ueben'], 1, 0.15);
   await mitspieler('Fingerübung per Mikrofon: Blues-Tonleiter im Swing (rechts geübt)', await uebung('ueb-blues-tonleiter'), ['ueben', 'zeigen'], 1, 0.1);
   await mitspieler('Blues per Mikrofon: Die zwölf Takte (links, gleiche Töne wiederholt)', await uebung('blues-form'), ['ueben'], 1, 0.1);
+  await mitspieler('Linke Hand per Mikrofon: Walzer-Bass (3/4, Griffe)', await uebung('links-walzer'), ['ueben'], 1, 0.15);
+  await mitspieler('Linke Hand per Mikrofon: Alberti-Bass in Achteln', await uebung('links-alberti'), ['ueben'], 1, 0.15);
   await mitspieler('Blues per Mikrofon: Septakkord-Griffe (rechts)', await uebung('blues-septakkorde'), ['ueben'], 1, 0.15);
   await mitspieler('Blues per Mikrofon: Riff-Blues, rechts geübt, links Shuffle dazu', await uebung('blues-riff'), ['ueben', 'zeigen'], 1, 0.15);
   await mitspieler('Blues per Mikrofon: Blue Notes mit kurzem Rutscher', await uebung('blues-blue-notes'), ['ueben', 'zeigen'], 1, 0.2);

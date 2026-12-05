@@ -390,5 +390,8 @@ export class Leinwand {
       if (rechts) { ctx.textAlign = 'right'; ctx.fillText('›', W - 4, Y - 18); }
       ctx.textAlign = 'left';
     }
+
+    // Übungen: Punkte, Combo und Einblendungen („Perfekt!“, Meilensteine)
+    if (z.combo) z.combo.zeichne(ctx, this, W, Y, z.jetzt);
   }
 }
