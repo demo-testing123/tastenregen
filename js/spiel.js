@@ -237,6 +237,14 @@ export class Spiel {
     return set;
   }
 
+  /** Mikrofon: aktueller und nächster Schritt – nach diesen Tönen hört die Erkennung gezielt. */
+  zielToene() {
+    const set = new Set(this.aktuell ? this.aktuell.midis : []);
+    const naechster = this.schritte[this.schritt + 1];
+    if (naechster) for (const m of naechster.midis) set.add(m);
+    return set;
+  }
+
   /** Andere Hand (nur angezeigt) gerade dran? Dann ist das kein Fehler. */
   gehoertZurBegleitung(midi, fenster = 1.2) {
     const noten = this.lied.noten;

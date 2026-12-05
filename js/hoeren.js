@@ -198,6 +198,11 @@ function umgebung(mag, lo, hi) {
   return Math.min(l / nl, r / nr);
 }
 
+/** dB, die tiefe und hohe Töne am Handy leiser ankommen als die Mitte (weniger Grundton bzw. Obertöne). */
+function registerAusgleich(m) {
+  return m < 48 ? (48 - m) * 0.6 : m > 84 ? (m - 84) * 0.6 : 0;
+}
+
 /**
  * Wie schnell erreicht der Ton im kurzen Fenster seine volle Stärke? Ein Klavier-
  * anschlag ist fast sofort da (bis etwa 75 ms, das kurze Fenster verschmiert ihn),
@@ -277,6 +282,7 @@ export class Hoerer {
     this.ueber = new Uint8Array(128);
     this.tonal = new Uint8Array(128);
     this.tonZahl = new Uint8Array(128);  // wie viele der ersten 4 Teiltöne schmale Spitzen sind
+    this.h1da = new Uint8Array(128);
     this.grundIdx = new Uint8Array(128);
     this.klang = new Uint8Array(128);
     this.wieder = new Uint8Array(128);
@@ -305,6 +311,8 @@ export class Hoerer {
     // Vom Spiel gesetzt: Töne, die gerade dran sind. Alles andere wird strenger
     // geprüft (länger, mit Anschlag, laut wie das Klavier). null = alle gleich.
     this.erwartet = null;
+    // Vom Spiel gesetzt: aktueller und nächster Schritt – nur diese bekommen den Schwellen-Nachlass
+    this.ziel = null;
     this.haltenFremd = HALTEN_FREMD;
     this.nurKlavier = true;      // Klavier-Merkmale (Anschlag, Teiltöne, Abklingen) auch für Töne, die dran sind
     this.statistik = [];         // was zuletzt erkannt oder warum verworfen wurde (für den Mikrofon-Check)
@@ -315,6 +323,7 @@ export class Hoerer {
     this.klavier = null;
     this.klavierListe = [];
     this.protokoll = null;       // zur Fehlersuche: [] setzen, dann steht hier, warum ein Ton verworfen wurde
+    this.letzterGrund = [];
     this.letzteZeit = null;
     this.startZeit = null;
     this.pegel = -120;
@@ -371,6 +380,7 @@ export class Hoerer {
 
   /** Schwellen-Nachlass für Töne, die im Lied gerade dran sind (gezielt heraushören). */
   bonus(m) {
+    if (this.ziel) return this.ziel.has(m) ? this.zielBonus : 0;
     return this.erwartet !== null && this.erwartet.has(m) ? this.zielBonus : 0;
   }
 
@@ -386,7 +396,8 @@ export class Hoerer {
   /** Ist Taste m kräftig genug und nicht nur Übersprechen einer Nachbartaste? */
   stark(m, maxS) {
     const s = this.staerke[m];
-    if (s < maxS - this.abstandMax) return false;
+    // Töne, die dran sind, dürfen leiser sein als die Begleitung (hohe Melodie über Akkorden)
+    if (s < maxS - this.abstandMax - (this.bonus(m) > 0 ? 10 : 0)) return false;
     // Im Bass liegen Nachbartasten so dicht, dass sie ineinander verschwimmen:
     // dort muss die Taste klar die stärkste ihrer Nachbarschaft sein.
     if (m < 55) {
@@ -440,7 +451,7 @@ export class Hoerer {
     let maxS = -180;
     for (const taste of this.tasten) {
       const m = taste.m;
-      let summe = 0, g = 0, ton = 0, gIdx = 0, zahl = 0;
+      let summe = 0, g = 0, ton = 0, gIdx = 0, zahl = 0, p1 = 0, schmal1 = false;
       for (let h = 0; h < taste.lang.length; h++) {
         const t = taste.lang[h];
         const p = spitze(mL, t.lo, t.hi);
@@ -449,7 +460,9 @@ export class Hoerer {
           // echter Ton = schmale Spitze (kein Rauschen, kein Hammergeräusch)
           const schmal = p > 3.2 * umgebung(mL, t.lo, t.hi);
           if (schmal) zahl++;
-          if (h < 2) {
+          if (h === 0) { p1 = p; schmal1 = schmal; }
+          // Im Bass schneidet das Handymikrofon den Grundton ab: dort zählen die ersten drei Teiltöne
+          if (h < (m < 48 ? 3 : 2)) {
             if (p > g) { g = p; gIdx = h; }
             if (schmal && p > ton) ton = p;
           }
@@ -457,6 +470,8 @@ export class Hoerer {
       }
       this.tonal[m] = ton > 0 && ton >= 0.5 * g ? 1 : 0;
       this.tonZahl[m] = zahl;
+      // Eigener, klarer Grundton? (Stimme, Geschirr ja – eine Scheintaste unter einem Klavierton nicht)
+      this.h1da[m] = schmal1 && p1 >= 0.3 * g ? 1 : 0;
       this.grundIdx[m] = gIdx;
       let kurz = 0;
       for (let j = 0; j < taste.kurz.length; j++) {
@@ -522,9 +537,13 @@ export class Hoerer {
       }
       // Klingt die Taste schon, muss ein Anschlagsgeräusch dabei sein – sonst ist
       // der „Anstieg“ nur Schwebung zusammenfallender Obertöne im Akkord.
-      const geraeuschOk = !this.klang[m] || zeit - this.hammerZeit <= 0.1;
       // Töne, die im Lied gerade dran sind, hört er gezielter heraus (niedrigere Schwellen)
       const bonus = this.bonus(m);
+      // Bei einem gesuchten Ton reicht auch ein kräftiger Anstieg fast aller Obertöne:
+      // Eine Schwebung hebt nie alle gleichzeitig an. (Wichtig im Bass: Dessen Tasten
+      // „klingen“ oft schon mit, weil Töne aus der Mitte auf ihren Obertönen liegen.)
+      const geraeuschOk = !this.klang[m] || zeit - this.hammerZeit <= 0.1 ||
+        (bonus > 0 && breit >= 0.6 && anstieg >= this.schwelleAnstieg + 2);
       if (anstieg >= this.schwelleAnstieg && breit >= 0.34 && k - this.kurzBoden[m] >= this.schwelleBoden - bonus && geraeuschOk) {
         if (!this.ueber[m] && zeit - this.anschlag[m] > 0.12) {
           this.kandidat[m] = zeit;
@@ -542,7 +561,7 @@ export class Hoerer {
       // 2. Bestätigung im langen Fenster
       if (this.kandidat[m] > this.anschlag[m] && zeit - this.kandidat[m] <= 0.25 &&
           s - this.boden[m] >= this.schwelleBoden - bonus &&
-          this.tonal[m] && g - this.grundBoden[m] >= this.schwelleGrund - bonus && g >= s - 12 &&
+          this.tonal[m] && g - this.grundBoden[m] >= this.schwelleGrund - bonus && g >= s - (m < 48 ? 16 : 12) &&
           this.stark(m, maxS) &&
           this.pegel > this.pegelTor &&
           this.teiltoeneOk(m, zeit)) {
@@ -568,6 +587,24 @@ export class Hoerer {
           // war es eine Stimme o. Ä.
           fein: taste.fein.map((j) => feinBin(mL, taste.lang[j].lo, taste.lang[j].hi)),
         });
+      }
+      else if (this.protokoll && this.kandidat[m] > this.anschlag[m] && zeit - this.kandidat[m] <= 0.25 &&
+          (this.erwartet === null || this.erwartet.has(m))) {
+        // Fehlersuche: Welche Bedingung verhindert die Bestätigung?
+        const fehlt = [];
+        if (s - this.boden[m] < this.schwelleBoden - bonus) fehlt.push('boden');
+        if (!this.tonal[m]) fehlt.push('tonal');
+        if (g - this.grundBoden[m] < this.schwelleGrund - bonus) fehlt.push('grundBoden');
+        if (g < s - (m < 48 ? 16 : 12)) fehlt.push('grund<summe');
+        if (!this.stark(m, maxS)) fehlt.push('stark');
+        if (this.pegel <= this.pegelTor) fehlt.push('pegelTor');
+        if (this.tonZahl[m] < this.tonNoetig[m]) fehlt.push('tonZahl ' + this.tonZahl[m]);
+        const grund = 'bestätigung: ' + fehlt.join(',');
+        // nur bei Änderung, sonst wird die Aufnahme riesig
+        if (this.letzterGrund[m] !== grund + this.kandidat[m]) {
+          this.letzterGrund[m] = grund + this.kandidat[m];
+          this.protokoll.push({ midi: m, t: this.kandidat[m], zeit, grund });
+        }
       }
       this.klang[m] = s - this.boden[m] >= this.schwelleBoden ? 1 : 0;
     }
@@ -647,9 +684,14 @@ export class Hoerer {
       // und Handymikrofone liefern kaum Hammergeräusch – darum reicht der schnelle Anstieg.
       const hammer = this.hammerZeiten.some((h) => h >= e.t - 0.1 && h <= e.t + 0.08);
       const schnell = e.anstieg <= this.anstiegMax + 1e-6;
-      if (!hammer && !schnell && (!erw || (this.nurKlavier && this.zielAnschlag))) { weg('kein anschlag'); continue; }
+      // (Tiefe Töne, die dran sind, brauchen keinen: Ihr Anstieg liegt in hohen Obertönen und ist unsicher.)
+      if (!hammer && !schnell && (!erw || (this.nurKlavier && this.zielAnschlag && e.midi >= 48))) { weg('kein anschlag'); continue; }
       // Nur Klavier: viel leiser als die gelernten Klaviertöne → Geräusch aus dem Raum
-      if (this.klavier !== null && e.spitze < this.klavier - this.abstandKlavier - (erw ? 10 : 0)) { weg('zu leise'); continue; }
+      // Nicht für den gesuchten Ton (aktueller/nächster Schritt): Tiefe und hohe Töne kommen am
+      // Handy viel leiser an als die Mitte, an der der Pegel gelernt wurde. Alle anderen Töne mit
+      // Ausgleich für die Lage – sonst lösen leise Gespräche im Raum dort etwas aus.
+      if (this.klavier !== null && this.bonus(e.midi) === 0 &&
+          e.spitze < this.klavier - this.abstandKlavier - (erw ? 10 : 0) - registerAusgleich(e.midi)) { weg('zu leise'); continue; }
       e.erwartet = erw;
       e.wert = e.spitze;
       this.merke(zeit, 'erkannt', erw);
@@ -678,8 +720,10 @@ export class Hoerer {
           const oben = GEIST_OBEN.includes(abst), unten = GEIST_UNTEN.includes(abst);
           if (!oben && !unten) continue;
           const vorsprung = this.staerke[a.midi] - se;
-          // a ist lauter und bekam beim Anschlag mindestens halb so viel Energie dazu
-          let geist = ((oben && vorsprung >= 6) || (unten && vorsprung >= 2)) && a.zuwachs >= 0.5 * e.zuwachs;
+          // a ist lauter und bekam beim Anschlag mindestens halb so viel Energie dazu.
+          // Ist e gerade nicht gesucht (erst später im Lied oder fremd), reicht schon gleich laut.
+          const gesucht = this.erwartet === null || (this.ziel ? this.ziel.has(e.midi) : e.erwartet);
+          let geist = ((oben && vorsprung >= (gesucht ? 6 : 0)) || (unten && vorsprung >= 2)) && a.zuwachs >= 0.5 * e.zuwachs;
           // e klang schon und steigt nur, weil a deutlich kräftiger neu dazukam
           if (!geist && e.wieder && a.zuwachs >= 1.5 * e.zuwachs) geist = true;
           if (geist) { e.oberton = true; e.eltern = a.midi; e.geistArt = 'gemeinsam'; break; }
@@ -699,7 +743,7 @@ export class Hoerer {
             if (this.erwartet.has(a) || !klar) return false;
             // Ist die Taste selbst nur Oberton eines klingenden Liedtons (Bass G2 → G3), ist sie keine Quelle
             for (const b of this.erwartet) if (b < a && this.klang[b] && GEIST_OBEN.includes(a - b)) return false;
-            return this.grundIdx[a] === 0 ? this.staerke[a] >= se2 - 4 : this.staerke[a] >= se2 + 3;
+            return this.h1da[a] ? this.staerke[a] >= se2 - 4 : this.staerke[a] >= se2 + 3;
           };
           // Bei Tönen, die nicht dran sind, auch die Nachbartaste: Eine Stimme liegt oft zwischen zwei Tasten.
           const nachbarn = e.erwartet ? [0] : [0, -1, 1];

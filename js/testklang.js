@@ -41,7 +41,8 @@ export function klavierNote(out, sr, no, rnd, pegel = 0.2, { echt = false, hamme
     const a = echt
       ? vel * pegel * echtAmplitude(h, fh, no.midi, rnd)
       : (vel * pegel * (h === 1 ? grund : 1) / Math.pow(h, 1.15)) * (0.7 + 0.6 * rnd());
-    const k = (0.7 + 0.22 * h) * Math.pow(2, (no.midi - 60) / 24);
+    // Abklingen: Echte Diskantsaiten verklingen viel schneller (C7 ≈ 40 dB/s, C8 ≈ 75 dB/s)
+    const k = echt ? (0.6 + 0.2 * h) * Math.pow(2, (no.midi - 60) / 14) : (0.7 + 0.22 * h) * Math.pow(2, (no.midi - 60) / 24);
     const delta = 0.12 * h * (0.5 + rnd());
     const ph1 = rnd() * 2 * Math.PI;
     const ph2 = rnd() * 2 * Math.PI;
@@ -289,12 +290,12 @@ export function hoereAb(hoerer, audio, sr, { hop = 0.025, vorher = null, danach 
 }
 
 /** Vergleicht gespielte Noten mit erkannten Anschlägen. */
-export function vergleiche(noten, ereignisse, { maxLatenz = 0.3 } = {}) {
+export function vergleiche(noten, ereignisse, { maxLatenz = 0.3, frueh = 0.01 } = {}) {
   const frei = ereignisse.map((e) => ({ ...e, benutzt: false }));
   const verpasst = [];
   const latenzen = [];
   for (const n of [...noten].sort((a, b) => a.t - b.t)) {
-    const e = frei.find((x) => !x.benutzt && x.midi === n.midi && x.t >= n.t - 0.01 && x.t <= n.t + maxLatenz);
+    const e = frei.find((x) => !x.benutzt && x.midi === n.midi && x.t >= n.t - frueh && x.t <= n.t + maxLatenz);
     if (e) { e.benutzt = true; latenzen.push(e.t - n.t); } else verpasst.push(n);
   }
   const extra = frei.filter((x) => !x.benutzt);

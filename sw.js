@@ -1,6 +1,6 @@
 // Offline-Speicher für Tastenregen: zuerst immer das Netz (frische Version),
 // ohne Netz die zuletzt geladene Fassung.
-const SPEICHER = 'tastenregen-v2';
+const SPEICHER = 'tastenregen-v3';
 const DATEIEN = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const DATEIEN = [
   'js/zeichnen.js',
   'js/spiel.js',
   'js/hoeren.js',
+  'js/aufnahme.js',
   'js/klang.js',
   'js/notation.js',
   'js/midi.js',

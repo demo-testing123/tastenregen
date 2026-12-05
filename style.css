@@ -168,6 +168,10 @@ button:disabled { opacity: .45; cursor: default; }
 .mikrocheck ul { margin: 0; padding-left: 18px; }
 .mikrocheck .warn { color: var(--gold); }
 .mikrocheck .gut { color: var(--gut); }
+.mikrocheck .aufnahme { flex-wrap: wrap; gap: 6px; }
+#btnAufnahme.nimmt, #btnMikro.nimmt { border-color: #e5484d; color: #ff8b8e; animation: nimmt 1.2s ease-in-out infinite; }
+@keyframes nimmt { 50% { box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.35); } }
+@media (prefers-reduced-motion: reduce) { #btnAufnahme.nimmt, #btnMikro.nimmt { animation: none; } }
 .pegel.gross { width: 160px; height: 10px; border-radius: 5px; }
 #pegelCheck { display: block; height: 100%; width: 0; background: var(--gut); transition: width .08s; }
 #pegelCheck.zuLaut { background: var(--schlecht); }

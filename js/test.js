@@ -4,6 +4,7 @@ import { leseMidi, midiZuLied } from './midi.js';
 import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
 import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
+import { schreibeWav, leseWav } from './aufnahme.js';
 import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme, summen, geraeusche, mische } from './testklang.js';
 
 const ergebnisse = [];
@@ -106,6 +107,7 @@ function simuliere(lied, modi, { tempo = 1, spielerSpuren = null, bisZeit = Infi
     if (anfang >= 0) buf.set(audio.subarray(anfang, ende));
     else { buf.fill(0, 0, -anfang); buf.set(audio.subarray(0, ende), -anfang); }
     h.erwartet = spiel.erwarteteToene();
+    h.ziel = spiel.zielToene();
     for (const e of h.verarbeite(buf, t)) {
       const vor = spiel.schritt;
       const r = gibWeiter(h, spiel, e, t);
@@ -184,6 +186,7 @@ function simuliereMitspieler(lied, modi, { tempo = 1, sr = SR, seed = 9, reaktio
     if (agc) { agc.verarbeite(audio, aufnahme, geregeltBis, ende); geregeltBis = ende; }
     buf.set(aufnahme.subarray(ende - N, ende));
     h.erwartet = spiel.erwarteteToene();
+    h.ziel = spiel.zielToene();
     for (const e of h.verarbeite(buf, t)) gibWeiter(h, spiel, e, t);
     spiel.tick(hop * tempo, 'warten', t);
     if (spiel.fertig) break;
@@ -535,7 +538,7 @@ async function alle() {
     const gezeigt = [];
     let schrittAb = 0;
     hoereAb(h, audio, SR, {
-      vorher: (t) => { s.tick(0.025, 'warten', t); h.erwartet = s.erwarteteToene(); if (t <= ab) schrittAb = s.schritt; },
+      vorher: (t) => { s.tick(0.025, 'warten', t); h.erwartet = s.erwarteteToene(); h.ziel = s.zielToene(); if (t <= ab) schrittAb = s.schritt; },
       danach: (e, t) => { if (!e.oberton && e.deutlich && t > ab) gezeigt.push(e.midi); gibWeiter(h, s, e, t); },
     });
     return { gezeigt, schritt: s.schritt, weiter: s.schritt - schrittAb, fehler: s.fehler, h };
@@ -559,6 +562,35 @@ async function alle() {
     let n = 0;
     for (const e of hoereAb(h, a, SR)) { n++; s.eingabe(e.midi, e.t + 0.05, { quelle: 'mikro', oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t }); }
     return { ok: s.schritt === 0 && s.fehler <= 1, detail: `${n} Anschläge erkannt · Schritt ${s.schritt} · ${s.fehler} Fehler` };
+  });
+
+  // ---------- Ganzer Tonumfang mit echtem Klavierklang (Handy-Mikrofon) ----------
+  // Wie im Spiel: erst Töne aus der Mitte (daran lernt der Hörer den Klavierpegel),
+  // dann Bass und Diskant – die kommen am Handy viel leiser an.
+  const umfangTest = (titel, midis, opt = {}) => pruefe(titel, () => {
+    const mitte = [60, 62, 64, 65, 67, 69, 71, 72];
+    const noten = mitte.concat(midis).map((m, i) => ({ midi: m, t: 1 + i * 0.9, d: opt.d ?? 0.8, vel: opt.vel ?? 80 }));
+    const audio = klavier(SR, noten, noten[noten.length - 1].t + 1.5, { echt: true, seed: 5, rauschen: 0.001, ...opt.klang });
+    const h = new Hoerer(SR);
+    const ev = hoereAb(h, audio, SR, {
+      vorher: (t) => { h.erwartet = new Set(noten.filter((n) => n.t > t - 0.6 && n.t < t + 0.9).map((n) => n.midi)); h.ziel = new Set(noten.filter((n) => n.t > t - 0.4 && n.t < t + 0.5).map((n) => n.midi)); },
+      danach: (e) => { if (!e.oberton && mitte.includes(e.midi)) h.lerneKlavier(e.wert); },
+    });
+    const r = vergleiche(noten.filter((n) => !mitte.includes(n.midi)), ev.filter((e) => !mitte.includes(e.midi)));
+    return { ok: r.verpasst.length <= (opt.grenze ?? 1), detail: `Klavierpegel gelernt: ${h.klavier != null ? runde(h.klavier, 0) + ' dB' : 'nein'} · ` + bericht(r) };
+  });
+  await umfangTest('Echter Klavierklang: tiefe Töne E1–H2 nach Tönen aus der Mitte', [28, 31, 33, 35, 36, 38, 40, 41, 43, 45, 47]);
+  await umfangTest('Echter Klavierklang: tiefe Töne ohne Hammergeräusch', [31, 33, 35, 36, 38, 40, 41, 43, 45, 47], { klang: { hammer: 0, anschlagMs: 10 }, grenze: 2 });
+  await umfangTest('Echter Klavierklang: hohe Töne C6–A7 nach Tönen aus der Mitte', [84, 86, 88, 89, 91, 93, 95, 96, 98, 100, 101, 103, 105]);
+  await umfangTest('Echter Klavierklang: hohe Töne kurz und mit lautem Hammerklopfen', [84, 86, 88, 89, 91, 93, 95, 96, 98, 100], { d: 0.2, klang: { hammer: 4 } });
+
+  await pruefe('Aufnahme für Fehlersuche: WAV mit Protokoll schreiben und wieder lesen', () => {
+    const a = new Float32Array(4800);
+    for (let i = 0; i < a.length; i++) a[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 48000);
+    const p = schreibeWav(a, 48000, JSON.stringify({ meta: { lied: 'Test' }, log: [{ a: 'ton', m: 69 }] }));
+    const w = leseWav(p);
+    const fehler = Math.max(...w.samples.map((x, i) => Math.abs(x - a[i])));
+    return { ok: w.sr === 48000 && w.samples.length === a.length && fehler < 1e-4 && w.daten?.log?.[0]?.m === 69, detail: `${w.samples.length} Werte, ${w.sr} Hz, größte Abweichung ${fehler.toExponential(1)}, Protokoll ${JSON.stringify(w.daten?.log)}` };
   });
 
   // ---------- Nur Klavier: Nebengeräusche ignorieren ----------
@@ -607,7 +639,8 @@ async function alle() {
     const h = new Hoerer(SR);
     h.setzeEmpfindlichkeit(10);
     const ev = hoereAb(h, audio, SR, { vorher: (t) => { h.erwartet = new Set(noten.filter((n) => n.t > t - 0.6 && n.t < t + 0.5).map((n) => n.midi)); } });
-    const r = vergleiche(noten, ev);
+    // Leise im Rauschen kann der Anschlag ein Messfenster früher auffallen – für das Spiel egal
+    const r = vergleiche(noten, ev, { frueh: 0.05 });
     return { ok: r.verpasst.length <= 1, detail: bericht(r) };
   });
   // Das Gespräch überdeckt einzelne Töne – das passiert auch ohne Klavier-Filter (dann nachspielen)

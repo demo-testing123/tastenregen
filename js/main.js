@@ -2,6 +2,7 @@
 import { Leinwand, FARBEN } from './zeichnen.js';
 import { Spiel } from './spiel.js';
 import { Hoerer } from './hoeren.js';
+import { Aufnahme, MAX_SEK } from './aufnahme.js';
 import { Klang } from './klang.js';
 import { notenName, leseNotation, kurzHash } from './notation.js';
 import { leseMidi } from './midi.js';
@@ -418,15 +419,18 @@ function pausiere() {
 function eingabe(midi, quelle, extra = {}) {
   if (!spiel) return;
   const jetzt = jetztSek();
-  if (quelle !== 'mikro' || (!extra.oberton && extra.deutlich !== false)) gehoert.push({ midi, t: jetzt });
-  if (einst.modus === 'anhoeren') { leuchte(midi, '#9aa5c4'); return; }
+  const zeigen = quelle !== 'mikro' || (!extra.oberton && extra.deutlich !== false);
+  if (einst.modus === 'anhoeren') { if (zeigen) gehoert.push({ midi, t: jetzt }); leuchte(midi, '#9aa5c4'); return; }
   if (!laeuft && !spiel.fertig) {
     // Mikrofon: Nur ein Ton, der gerade dran ist, startet das Spiel – kein Geräusch im Raum.
-    if (quelle === 'mikro' && !spiel.aktuell?.midis.has(midi)) return;
+    if (quelle === 'mikro' && !spiel.aktuell?.midis.has(midi)) { if (zeigen) gehoert.push({ midi, t: jetzt }); return; }
     starte();
   }
   const vor = spiel.schritt;
   const r = spiel.eingabe(midi, jetzt, { quelle, ...extra });
+  if (aufnahme && quelle === 'mikro') aufnahme.notiere({ z: jetzt, a: 'spiel', m: midi, r: r.art, s: vor });
+  // Unter „Gehört“: jeder Treffer, auch wenn er leiser ist als die Begleitung
+  if (zeigen || r.art === 'weiter' || r.art === 'teil') gehoert.push({ midi, t: jetzt });
   // Treffer übers Mikrofon: So laut kommt dein Klavier an – daran misst der Hörer Geräusche.
   if (quelle === 'mikro' && mikro && (r.art === 'weiter' || r.art === 'teil') && !extra.oberton) lerneKlavier(extra.wert);
   if (r.art === 'weiter' || r.art === 'teil') leuchte(midi, FARBEN.richtig);
@@ -439,6 +443,7 @@ function eingabe(midi, quelle, extra = {}) {
 // Mikrofon
 async function mikroUmschalten() {
   if (mikro) {
+    if (aufnahme) beendeAufnahme();
     clearInterval(mikro.timer);
     mikro.stream.getTracks().forEach((t) => t.stop());
     mikro.quelle.disconnect();
@@ -447,6 +452,7 @@ async function mikroUmschalten() {
     $('btnMikro').querySelector('span').textContent = 'Mikrofon';
     $('pegelBalken').style.width = '0';
     $('btnEinpegeln').disabled = true;
+    $('btnAufnahme').disabled = true;
     if (!laeuft) wachHalten(false);
     if (spiel) spiel.nachsichtig = false;
     zeigeMikroCheck();
@@ -475,10 +481,12 @@ async function mikroUmschalten() {
       if (spitze > 0.98) mikro.zuLaut = jetztSek();
       // Was ist im Lied gerade dran? Alles andere prüft der Hörer strenger.
       mikro.hoerer.erwartet = einst.nurKlavier ? (spiel ? spiel.erwarteteToene() : new Set()) : null;
+      mikro.hoerer.ziel = einst.nurKlavier && spiel ? spiel.zielToene() : null;
       const tA = performance.now();
       const ev = mikro.hoerer.verarbeite(buf, jetztSek());
       // Rechenzeit auf diesem Gerät mitteln (für den Mikrofon-Check)
       mikro.rechenzeit = mikro.rechenzeit === undefined ? performance.now() - tA : 0.95 * mikro.rechenzeit + 0.05 * (performance.now() - tA);
+      if (aufnahme) protokolliere(ev);
       for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
     }, 25);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
@@ -492,6 +500,7 @@ async function mikroUmschalten() {
     $('btnMikro').querySelector('span').textContent = 'Mikrofon an';
     if (spiel) spiel.nachsichtig = einst.nachsichtig;
     $('btnEinpegeln').disabled = false;
+    $('btnAufnahme').disabled = false;
     const regelt = geraet.autoGainControl === true || geraet.noiseSuppression === true;
     toast(regelt
       ? 'Mikrofon an. Dein Gerät regelt die Lautstärke selbst – Tastenregen gleicht das aus. Kurz still sein zum Einpegeln.'
@@ -525,6 +534,78 @@ function lerneKlavier(wert) {
     localStorage.setItem(KLAVIER_SPEICHER, JSON.stringify({ art: h.pegelArt, sr: mikro.ctx.sampleRate, liste: h.klavierListe }));
   }
 }
+
+// ---------- Aufnahme für die Fehlersuche ----------
+let aufnahme = null;
+let aufnahmeDatei = null;
+let letzterZiel = '';
+
+function protokolliere(ev) {
+  const h = mikro.hoerer;
+  // warum Töne verworfen wurden (inkl. Bestätigungs-Bedingungen)
+  for (const p of h.protokoll || []) aufnahme.notiere({ z: +p.zeit.toFixed(3), a: 'weg', m: p.midi, t: +p.t.toFixed(3), g: p.grund, e: p.erw, an: p.anstieg });
+  if (h.protokoll) h.protokoll.length = 0;
+  for (const e of ev) {
+    aufnahme.notiere({ z: +e.bestaetigt.toFixed(3), a: 'ton', m: e.midi, t: +e.t.toFixed(3), e: e.erwartet, ob: e.oberton, el: e.eltern,
+      d: e.deutlich, w: +(e.wert ?? 0).toFixed(1), an: e.anstieg, gl: +(e.gleiten ?? 0).toFixed(1), ga: e.geistArt });
+  }
+  // was das Spiel gerade sucht
+  const ziel = spiel?.aktuell ? [...spiel.aktuell.midis].join(',') + '@' + spiel.schritt : '';
+  if (ziel !== letzterZiel) { letzterZiel = ziel; aufnahme.notiere({ z: +jetztSek().toFixed(3), a: 'ziel', s: spiel?.schritt ?? -1, m: spiel?.aktuell ? [...spiel.aktuell.midis] : [] }); }
+}
+
+function starteAufnahme() {
+  if (!mikro || aufnahme) return;
+  aufnahmeDatei = null;
+  letzterZiel = '';
+  mikro.hoerer.protokoll = [];
+  aufnahme = new Aufnahme(mikro.ctx, mikro.quelle, jetztSek(), { voll: () => beendeAufnahme(true) });
+  $('btnMikro').classList.add('nimmt');
+  zeigeAufnahme();
+  toast(`Aufnahme läuft (höchstens ${MAX_SEK} s) – spiel die Stelle, an der es hakt.`, 4000);
+}
+
+function beendeAufnahme(voll = false) {
+  if (!aufnahme) return;
+  aufnahme.stoppe();
+  const h = mikro?.hoerer;
+  const meta = {
+    format: 'tastenregen-aufnahme-1', datum: new Date().toISOString(), sr: aufnahme.sr, sekunden: +aufnahme.sekunden.toFixed(2),
+    geraet: mikro?.geraet, mikrofon: mikro?.name, browser: navigator.userAgent,
+    einst: { empf: einst.empf, nurKlavier: einst.nurKlavier, nachsichtig: einst.nachsichtig, tempo: einst.tempo, modus: einst.modus },
+    lied: lied?.titel, liedId: liedEintrag?.id, hand, pegelArt: h?.pegelArt, klavier: h?.klavierListe, rechenzeit: mikro?.rechenzeit,
+  };
+  const name = `tastenregen-aufnahme-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`;
+  aufnahmeDatei = new File([aufnahme.blob(meta)], name, { type: 'audio/wav' });
+  if (h) h.protokoll = null;
+  aufnahme = null;
+  $('btnMikro').classList.remove('nimmt');
+  zeigeAufnahme();
+  toast(voll ? `Aufnahme fertig (${MAX_SEK} s). In ⚙ speichern oder teilen.` : 'Aufnahme fertig – speichern oder teilen.', 4000);
+}
+
+function zeigeAufnahme() {
+  const b = $('btnAufnahme');
+  b.textContent = aufnahme ? `⏹ Aufnahme beenden (${Math.floor(aufnahme.sekunden)} s)` : '⏺ Aufnahme für Fehlersuche';
+  b.classList.toggle('nimmt', !!aufnahme);
+  $('btnAufnahmeSpeichern').hidden = !aufnahmeDatei;
+  $('btnAufnahmeTeilen').hidden = !aufnahmeDatei || !(navigator.canShare && navigator.canShare({ files: [aufnahmeDatei] }));
+}
+
+$('btnAufnahme').onclick = () => (aufnahme ? beendeAufnahme() : starteAufnahme());
+$('btnAufnahmeSpeichern').onclick = () => {
+  if (!aufnahmeDatei) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(aufnahmeDatei);
+  a.download = aufnahmeDatei.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+$('btnAufnahmeTeilen').onclick = async () => {
+  try { await navigator.share({ files: [aufnahmeDatei], title: 'Tastenregen-Aufnahme' }); } catch { /* abgebrochen */ }
+};
 
 // Mikrofon-Check in den Einstellungen
 function zeigeMikroCheck() {
@@ -581,6 +662,7 @@ setInterval(() => {
     $('pegelCheck').style.width = '0';
   }
   zeigeMikroCheck();
+  if (aufnahme) zeigeAufnahme();
 }, 250);
 
 let zuLautGemeldet = -Infinity;
@@ -595,6 +677,8 @@ $('btnEinpegeln').onclick = () => {
   if (!mikro) return;
   localStorage.removeItem(KLAVIER_SPEICHER);
   mikro.hoerer = neuerHoerer(mikro.ctx.sampleRate, mikro.geraet);
+  if (aufnahme) mikro.hoerer.protokoll = [];
+  if (aufnahme) aufnahme.notiere({ z: jetztSek(), a: 'einpegeln' });
   toast('Neu einpegeln – bitte 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen.', 4000);
 };
 
