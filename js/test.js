@@ -566,7 +566,7 @@ async function alle() {
   });
 
   // ---------- Fingerübungen ----------
-  await pruefe('Fingerübungen: 10 Stück, lesbar, jeder Takt voll, Fingersatz an jeder Note', () => {
+  await pruefe('Fingerübungen und Blues: lesbar, jeder Takt voll, Fingersatz an jeder Note', () => {
     const probleme = [];
     for (const u of UEBUNGEN) {
       const { lied, fehler } = leseNotation(u.text, { titel: u.titel, id: u.id });
@@ -593,8 +593,15 @@ async function alle() {
       // beide Hände gleich lang (Pausen mitgezählt)
       if (laenge.R && laenge.L && Math.abs(laenge.R - laenge.L) > 1e-6) probleme.push(`${u.id}: Hände unterschiedlich lang (${laenge.R} / ${laenge.L} Schläge)`);
     }
-    const stufen = UEBUNGEN.map((u) => u.stufe[0]).join('');
-    return { ok: UEBUNGEN.length === 10 && !probleme.length, detail: probleme.length ? probleme.slice(0, 4).join(' · ') : `${UEBUNGEN.length} Übungen (${stufen}), alle Takte voll, jede Note mit Finger 1–5` };
+    const finger = UEBUNGEN.filter((u) => u.gruppe === 'finger'), blues = UEBUNGEN.filter((u) => u.gruppe === 'blues');
+    if (new Set(UEBUNGEN.map((u) => u.id)).size !== UEBUNGEN.length) probleme.push('doppelte id');
+    const stufen = (l) => l.map((u) => u.stufe[0]).join('');
+    return { ok: finger.length === 7 && blues.length === 10 && !probleme.length, detail: probleme.length ? probleme.slice(0, 4).join(' · ') : `${finger.length} Fingerübungen (${stufen(finger)}), ${blues.length} Blues (${stufen(blues)}), alle Takte voll, jede Note mit Finger 1–5` };
+  });
+  await pruefe('Textnoten: Ton wird so angezeigt, wie er geschrieben ist (Es, B, Des / Fis, Cis)', () => {
+    const lied = bereiteVor(leseNotation('R: Es4 B4 Des5 Fis4 Cis5 E4').lied);
+    const namen = lied.noten.map((n) => notenName(n.midi, { be: n.be })).join(' ');
+    return { ok: namen === 'Es B Des Fis Cis E', detail: namen };
   });
   await pruefe('Fingersatz in der Notenschreibweise: „C4/1+E4/3:2“', () => {
     const { lied, fehler } = leseNotation('R: C4/1+E4/3:2 G4/5 F4');
@@ -691,6 +698,10 @@ async function alle() {
   await mitspieler('Fingerübung per Mikrofon: Spiegel – beide Hände gleichzeitig', await uebung('ueb-spiegel'), ['ueben', 'ueben'], 1, 0.15);
   await mitspieler('Fingerübung per Mikrofon: Hanon Nr. 1, beide Hände in Oktaven', await uebung('ueb-hanon'), ['ueben', 'ueben'], 1, 0.15);
   await mitspieler('Fingerübung per Mikrofon: Blues-Tonleiter im Swing (rechts geübt)', await uebung('ueb-blues-tonleiter'), ['ueben', 'zeigen'], 1, 0.1);
+  await mitspieler('Blues per Mikrofon: Die zwölf Takte (links, gleiche Töne wiederholt)', await uebung('blues-form'), ['ueben'], 1, 0.1);
+  await mitspieler('Blues per Mikrofon: Septakkord-Griffe (rechts)', await uebung('blues-septakkorde'), ['ueben'], 1, 0.15);
+  await mitspieler('Blues per Mikrofon: Riff-Blues, rechts geübt, links Shuffle dazu', await uebung('blues-riff'), ['ueben', 'zeigen'], 1, 0.15);
+  await mitspieler('Blues per Mikrofon: Blue Notes mit kurzem Rutscher', await uebung('blues-blue-notes'), ['ueben', 'zeigen'], 1, 0.2);
 
   await mitspieler('Mitspieler folgt dem Bildschirm: Entchen', entchen, ['ueben'], 1, 0.05);
   await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15);

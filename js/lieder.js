@@ -189,7 +189,7 @@ export function bereiteVor(lied) {
   let k = 0;
   for (const n of lied.noten) {
     while (k + 1 < ta.length && ta[k + 1].t <= n.t + 1e-6) k++;
-    n.be = ta[k].be;
+    n.be = n.be ?? ta[k].be; // Textnoten bringen ihre Schreibweise (Es/Dis) selbst mit
     lo = Math.min(lo, n.midi);
     hi = Math.max(hi, n.midi);
     maxDauer = Math.max(maxDauer, n.d);

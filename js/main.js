@@ -211,8 +211,9 @@ function zeigeLiederliste() {
   const ein = $('listeEingebaut');
   ein.replaceChildren(...EINGEBAUT.map((e) =>
     eintragKnopf(e.titel, `${e.komponist} · ${e.info}`, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
-  $('listeUebungen').replaceChildren(...UEBUNGEN.map((e) =>
-    eintragKnopf(e.titel, e.info, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
+  const knopf = (e) => eintragKnopf(e.titel, e.info, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); });
+  $('listeUebungen').replaceChildren(...UEBUNGEN.filter((e) => e.gruppe === 'finger').map(knopf));
+  $('listeBlues').replaceChildren(...UEBUNGEN.filter((e) => e.gruppe === 'blues').map(knopf));
   const eigene = eigeneLieder();
   const liste = $('listeEigene');
   if (!eigene.length) {
@@ -845,12 +846,14 @@ $('fortschritt').addEventListener('keydown', (e) => {
 
 // Willkommen
 for (const b of document.querySelectorAll('[data-beispiel]')) b.onclick = () => oeffneEingebaut(b.dataset.beispiel);
-// Startseite: Fingerübungen in der Liedauswahl zeigen
-$('btnUebungen').onclick = () => {
+// Startseite: Fingerübungen bzw. Blues in der Liedauswahl zeigen
+const zeigeAbschnitt = (id) => {
   zeigeLiederliste();
   $('dlgLieder').showModal();
-  $('ueberUebungen').scrollIntoView({ block: 'start' });
+  $(id).scrollIntoView({ block: 'start' });
 };
+$('btnUebungen').onclick = () => zeigeAbschnitt('ueberUebungen');
+$('btnBlues').onclick = () => zeigeAbschnitt('ueberBlues');
 $('dateiWillkommen').onchange = (e) => oeffneDatei(e.target.files[0]);
 $('datei').onchange = (e) => oeffneDatei(e.target.files[0]);
 

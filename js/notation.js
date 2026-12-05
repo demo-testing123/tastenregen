@@ -30,13 +30,16 @@ export function leseNote(text, letzteOktave = 4) {
   const buchstabe = m[1].toLowerCase();
   let pc = GRUND[buchstabe];
   const zusatz = m[2] || '';
-  if (zusatz === 'is' || zusatz === '#' || zusatz === '♯') pc += 1;
+  // Schreibweise merken: mit b (Es, As, B) oder mit Kreuz (Fis, Cis) – so wird der Ton auch angezeigt
+  let be = buchstabe === 'b' ? true : null;
+  if (zusatz === 'is' || zusatz === '#' || zusatz === '♯') { pc += 1; be = false; }
   else if (zusatz === 'es' || zusatz === 's' || zusatz === 'b' || zusatz === '♭') {
     // „Bb“ oder „Bes“ ergibt kein sinnvolles Doppel-b – B bleibt dann b.
     if (buchstabe !== 'b') pc -= 1;
+    be = true;
   }
   const okt = m[3] !== undefined ? parseInt(m[3], 10) : letzteOktave;
-  return { midi: (okt + 1) * 12 + pc, oktave: okt };
+  return { midi: (okt + 1) * 12 + pc, oktave: okt, be };
 }
 
 function leseDauer(text) {
@@ -104,6 +107,7 @@ export function leseNotation(text, { titel = 'Eigenes Lied', id = null } = {}) {
         letzteOktave = n.oktave;
         const note = { t: schlag * schlagSek, d: dauer * schlagSek * 0.95, midi: n.midi, spur, vel: 80 };
         if (finger) note.finger = finger;
+        if (n.be !== null) note.be = n.be;
         noten.push(note);
       }
       schlag += dauer;

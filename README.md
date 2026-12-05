@@ -7,7 +7,7 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
 ## Was es kann
 
 - **Lieder:** eigene MIDI-Dateien (`.mid`) oder Noten selbst eintippen. Eingebaut, nach Schwierigkeit: *Alle meine Entchen* (leicht), *Ode an die Freude*, *Menuett in G* (Petzold), *Greensleeves*, *Canon in D* (Pachelbel), *Für Elise* (Beethoven) und *Präludium in C* (Bach, alle mittel), *Clair de Lune* (Debussy, schwer).
-- **Fingerübungen:** 10 Übungen von leicht bis schwer, mit Fingersatz auf jeder fallenden Note (1 = Daumen … 5 = kleiner Finger):
+- **Fingerübungen:** 7 Übungen von leicht bis schwer, mit Fingersatz auf jeder fallenden Note (1 = Daumen … 5 = kleiner Finger):
   1. Fünf Finger rechts (leicht)
   2. Fünf Finger links (leicht)
   3. Spiegel – beide Hände in Gegenbewegung (leicht)
@@ -15,8 +15,16 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
   5. C-Dur-Tonleiter mit Daumenuntersatz (mittel)
   6. Hanon Nr. 1 (mittel)
   7. Gebrochene Akkorde und Alberti-Bass (mittel)
-  8. Blues-Tonleiter im Swing (mittel)
-  9. Zwölftakt-Blues mit Shuffle-Bass (schwer)
+- **Blues:** 10 Übungen, die Achtel im Swing (lang–kurz):
+  1. Die zwölf Takte (links, leicht)
+  2. Erster Blues-Riff (leicht)
+  3. Septakkord-Griffe (leicht)
+  4. Blues-Tonleiter in C (mittel)
+  5. Blues-Tonleiter in A (mittel)
+  6. Blue Notes: Es rutscht zu E (mittel)
+  7. Turnaround (mittel)
+  8. Zwölftakt-Blues mit Shuffle-Bass (schwer)
+  9. Riff-Blues (schwer)
   10. Boogie-Woogie mit Walking-Bass (schwer)
 - **Eingänge:** Mikrofon (akustisches Klavier), Digitalpiano über USB-/Bluetooth-MIDI, Computertastatur oder Klick auf die Tasten.
 - **Wartemodus:** Die nächste Note bleibt an der Linie stehen und leuchtet auf der Klaviatur, bis sie gespielt wird.
