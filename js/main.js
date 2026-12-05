@@ -7,6 +7,10 @@ import { Klang } from './klang.js';
 import { notenName, leseNotation, kurzHash } from './notation.js';
 import { leseMidi } from './midi.js';
 import { EINGEBAUT, ladeEingebaut, eigeneLieder, speichereEigenes, loescheEigenes, ladeEigenes, zuBase64 } from './lieder.js';
+import { UEBUNGEN } from './uebungen.js';
+
+// Lieder und Fingerübungen, die mitgeliefert werden
+const VORLAGEN = [...EINGEBAUT, ...UEBUNGEN];
 
 const $ = (id) => document.getElementById(id);
 const jetztSek = () => performance.now() / 1000;
@@ -137,7 +141,7 @@ function zeigeBanner(stand) {
 }
 
 async function oeffneEingebaut(id) {
-  const e = EINGEBAUT.find((x) => x.id === id);
+  const e = VORLAGEN.find((x) => x.id === id);
   if (!e) return;
   const nr = ++ladeNr;
   try {
@@ -207,6 +211,8 @@ function zeigeLiederliste() {
   const ein = $('listeEingebaut');
   ein.replaceChildren(...EINGEBAUT.map((e) =>
     eintragKnopf(e.titel, `${e.komponist} · ${e.info}`, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
+  $('listeUebungen').replaceChildren(...UEBUNGEN.map((e) =>
+    eintragKnopf(e.titel, e.info, e.stufe, e.id, async () => { $('dlgLieder').close(); await oeffneEingebaut(e.id); })));
   const eigene = eigeneLieder();
   const liste = $('listeEigene');
   if (!eigene.length) {
@@ -839,6 +845,12 @@ $('fortschritt').addEventListener('keydown', (e) => {
 
 // Willkommen
 for (const b of document.querySelectorAll('[data-beispiel]')) b.onclick = () => oeffneEingebaut(b.dataset.beispiel);
+// Startseite: Fingerübungen in der Liedauswahl zeigen
+$('btnUebungen').onclick = () => {
+  zeigeLiederliste();
+  $('dlgLieder').showModal();
+  $('ueberUebungen').scrollIntoView({ block: 'start' });
+};
 $('dateiWillkommen').onchange = (e) => oeffneDatei(e.target.files[0]);
 $('datei').onchange = (e) => oeffneDatei(e.target.files[0]);
 
@@ -939,6 +951,6 @@ if (einst.midi) midiAn(true);
   const ausAdresse = decodeURIComponent((location.hash.match(/lied=([^&]+)/) || [])[1] || '');
   const id = ausAdresse || localStorage.getItem('tastenregen.zuletzt');
   if (!id) return;
-  if (EINGEBAUT.some((e) => e.id === id)) await oeffneEingebaut(id);
+  if (VORLAGEN.some((e) => e.id === id)) await oeffneEingebaut(id);
   else oeffneEigenes(id);
 })();

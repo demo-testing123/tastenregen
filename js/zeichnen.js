@@ -275,14 +275,31 @@ export class Leinwand {
           rundRechteck(ctx, x, oben, w, unten - oben, r);
           ctx.stroke();
         }
-        if (z.namen !== 'aus' && modus === 'ueben' && w >= 12 && unten - oben >= 15 && unten > 0) {
+        // Fingersatz (Fingerübungen): Ziffer im Kreis unten auf der Note, der Name darüber
+        let namenUnten = unten - 3;
+        if (n.finger && w >= 10 && unten - oben >= 12 && unten > 0) {
+          const rk = Math.min(8, w * 0.42, (unten - oben) / 2 - 1);
+          const cy = unten - rk - 2;
+          ctx.fillStyle = modus === 'ueben' ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.55)';
+          ctx.beginPath();
+          ctx.arc(x + w / 2, cy, rk, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = `700 ${Math.round(rk * 1.45)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#0a0f1f';
+          ctx.fillText(String(n.finger), x + w / 2, cy + 0.5);
+          ctx.textAlign = 'left';
+          namenUnten = cy - rk - 2;
+        }
+        if (z.namen !== 'aus' && modus === 'ueben' && w >= 12 && namenUnten - oben >= 12 && unten > 0) {
           const name = notenName(n.midi, { stil: z.namen, be: n.be });
           const fs = Math.min(13, Math.max(8, w * 0.5 - (name.length > 2 ? 1 : 0)));
           ctx.font = `600 ${fs}px system-ui, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
           ctx.fillStyle = 'rgba(10,15,31,0.85)';
-          ctx.fillText(name, x + w / 2, unten - 3);
+          ctx.fillText(name, x + w / 2, namenUnten);
           ctx.textAlign = 'left';
         }
       }

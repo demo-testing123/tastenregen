@@ -66,6 +66,7 @@
       <button class="haupt" data-beispiel="clair-de-lune">🌙 Clair de Lune</button>
       <button data-beispiel="entchen">🦆 Alle meine Entchen</button>
       <button data-beispiel="freude">🎶 Ode an die Freude</button>
+      <button id="btnUebungen" type="button">🖐 Fingerübungen</button>
     </div>
     <label class="hochladen">📂 Eigene MIDI-Datei öffnen<input type="file" id="dateiWillkommen" accept=".mid,.midi,.rmi,.kar,audio/midi,audio/x-midi"></label>
     <p class="klein">Danach oben auf 🎤 tippen und das Mikrofon erlauben – oder ein Digitalpiano per MIDI anschließen. Ohne Klavier geht es auch mit der Computertastatur (A S D F …) oder per Tippen auf die Tasten. Auf dem Handy: Handy quer aufs Notenpult stellen.</p>
@@ -91,11 +92,14 @@
   </div>
   <h3>Beispiele</h3>
   <ul id="listeEingebaut" class="liederliste"></ul>
+  <h3 id="ueberUebungen">🖐 Fingerübungen</h3>
+  <p class="klein">Von leicht bis schwer, mit Fingersatz auf jeder Note: 1 = Daumen … 5 = kleiner Finger. Langsam beginnen, das Tempo erst steigern, wenn es gleichmäßig klingt.</p>
+  <ul id="listeUebungen" class="liederliste"></ul>
   <h3 id="ueberEigene">Deine Lieder</h3>
   <ul id="listeEigene" class="liederliste"></ul>
   <details class="eintippen">
     <summary>✏️ Noten selbst eintippen</summary>
-    <p class="klein">Eine Zeile je Hand: <code>R:</code> rechts, <code>L:</code> links. Noten mit Oktave (C4 = mittleres C), <b>H</b> = h, <b>B</b> = b, Fis/Es oder F#/Eb. Dauer in Schlägen mit Doppelpunkt (<code>G:2</code>), Akkord mit Plus (<code>C4+E4+G4</code>), Pause <code>-</code>. Striche <code>|</code> sind nur zur Übersicht.</p>
+    <p class="klein">Eine Zeile je Hand: <code>R:</code> rechts, <code>L:</code> links. Noten mit Oktave (C4 = mittleres C), <b>H</b> = h, <b>B</b> = b, Fis/Es oder F#/Eb. Dauer in Schlägen mit Doppelpunkt (<code>G:2</code>), Akkord mit Plus (<code>C4+E4+G4</code>), Pause <code>-</code>, Fingersatz mit Schrägstrich (<code>C4/1</code> = Daumen). Striche <code>|</code> sind nur zur Übersicht.</p>
     <textarea id="textNoten" rows="6" spellcheck="false">Titel: Mein Lied
 Tempo: 90
 Takt: 4/4

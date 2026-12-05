@@ -5,6 +5,7 @@ import { EINGEBAUT, bereiteVor, ladeEingebaut } from './lieder.js';
 import { Hoerer, FFT, RFFT } from './hoeren.js';
 import { Spiel, VORLAUF } from './spiel.js';
 import { schreibeWav, leseWav } from './aufnahme.js';
+import { UEBUNGEN } from './uebungen.js';
 import { klavier, klavierNote, zufall, hoereAb, vergleiche, Pegelregelung, mitPegelregelung, uebersteuert, stimme, summen, geraeusche, mische } from './testklang.js';
 
 const ergebnisse = [];
@@ -564,6 +565,44 @@ async function alle() {
     return { ok: s.schritt === 0 && s.fehler <= 1, detail: `${n} Anschläge erkannt · Schritt ${s.schritt} · ${s.fehler} Fehler` };
   });
 
+  // ---------- Fingerübungen ----------
+  await pruefe('Fingerübungen: 10 Stück, lesbar, jeder Takt voll, Fingersatz an jeder Note', () => {
+    const probleme = [];
+    for (const u of UEBUNGEN) {
+      const { lied, fehler } = leseNotation(u.text, { titel: u.titel, id: u.id });
+      if (fehler.length) probleme.push(`${u.id}: ${fehler[0]}`);
+      const ohne = lied.noten.filter((n) => !(n.finger >= 1 && n.finger <= 5));
+      if (ohne.length) probleme.push(`${u.id}: ${ohne.length} Noten ohne Fingersatz`);
+      // Jeder Abschnitt zwischen „|“ (oder Zeilenende) ist ein voller Takt oder mehrere
+      const takt = /Takt:\s*(\d+)\/(\d+)/.exec(u.text);
+      const schlaege = takt ? (Number(takt[1]) * 4) / Number(takt[2]) : 4;
+      const laenge = { R: 0, L: 0 };
+      for (const zeile of u.text.split(/\r?\n/).filter((z) => /^[RL]:/.test(z))) {
+        for (const abschnitt of zeile.slice(2).split('|')) {
+          const summe = abschnitt.trim().split(/\s+/).filter(Boolean).reduce((s, tok) => {
+            const d = tok.split(':')[1];
+            if (!d) return s + 1;
+            const [a, b] = d.split('/').map(Number);
+            return s + (b ? a / b : a);
+          }, 0);
+          const takte = summe / schlaege;
+          laenge[zeile[0]] += summe;
+          if (Math.abs(takte - Math.round(takte)) > 1e-6 || takte < 0.5) probleme.push(`${u.id}: Abschnitt mit ${summe.toFixed(2)} Schlägen „${abschnitt.trim().slice(0, 30)}…“`);
+        }
+      }
+      // beide Hände gleich lang (Pausen mitgezählt)
+      if (laenge.R && laenge.L && Math.abs(laenge.R - laenge.L) > 1e-6) probleme.push(`${u.id}: Hände unterschiedlich lang (${laenge.R} / ${laenge.L} Schläge)`);
+    }
+    const stufen = UEBUNGEN.map((u) => u.stufe[0]).join('');
+    return { ok: UEBUNGEN.length === 10 && !probleme.length, detail: probleme.length ? probleme.slice(0, 4).join(' · ') : `${UEBUNGEN.length} Übungen (${stufen}), alle Takte voll, jede Note mit Finger 1–5` };
+  });
+  await pruefe('Fingersatz in der Notenschreibweise: „C4/1+E4/3:2“', () => {
+    const { lied, fehler } = leseNotation('R: C4/1+E4/3:2 G4/5 F4');
+    const f = lied.noten.map((n) => `${n.midi}/${n.finger ?? '–'}`).join(' ');
+    const falsch = leseNotation('R: C4/7').fehler.length;
+    return { ok: !fehler.length && f === '60/1 64/3 67/5 65/–' && falsch === 1, detail: `${f} · „C4/7“ abgelehnt: ${falsch === 1}` };
+  });
+
   // ---------- Ganzer Tonumfang mit echtem Klavierklang (Handy-Mikrofon) ----------
   // Wie im Spiel: erst Töne aus der Mitte (daran lernt der Hörer den Klavierpegel),
   // dann Bass und Diskant – die kommen am Handy viel leiser an.
@@ -647,6 +686,11 @@ async function alle() {
   await mitspieler('Nur Klavier: Mitspieler Entchen, nebenbei Gespräch und Geräusche', entchen, ['ueben'], 1, 0.15, {
     stoerung: mische(stimme(SR, 60, { flach: true, seed: 31, pegel: 0.03 }), geraeusche(SR, 60, { seed: 32, pegel: 0.04 })), maxSek: 60,
   });
+
+  const uebung = (id) => ladeEingebaut(UEBUNGEN.find((u) => u.id === id));
+  await mitspieler('Fingerübung per Mikrofon: Spiegel – beide Hände gleichzeitig', await uebung('ueb-spiegel'), ['ueben', 'ueben'], 1, 0.15);
+  await mitspieler('Fingerübung per Mikrofon: Hanon Nr. 1, beide Hände in Oktaven', await uebung('ueb-hanon'), ['ueben', 'ueben'], 1, 0.15);
+  await mitspieler('Fingerübung per Mikrofon: Blues-Tonleiter im Swing (rechts geübt)', await uebung('ueb-blues-tonleiter'), ['ueben', 'zeigen'], 1, 0.1);
 
   await mitspieler('Mitspieler folgt dem Bildschirm: Entchen', entchen, ['ueben'], 1, 0.05);
   await mitspieler('Mitspieler folgt dem Bildschirm: Clair de Lune Takt 1–14, rechte Hand (60 %)', ausschnitt(1, 14), ['ueben', 'zeigen'], 0.6, 0.15);

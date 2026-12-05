@@ -60,6 +60,7 @@ function leseDauer(text) {
  * Zeilen ohne „R:“/„L:“ gehören zur rechten Hand. „:2“ = Dauer in Schlägen
  * (ohne Angabe ein Schlag), ohne Oktavzahl gilt die zuletzt genannte Oktave,
  * „+“ verbindet einen Akkord, „-“ oder „P“ ist eine Pause, „|“ ist nur Optik.
+ * Fingersatz mit Schrägstrich: „C4/1“ = mit dem Daumen, „G4/5:2“ = kleiner Finger, zwei Schläge.
  */
 export function leseNotation(text, { titel = 'Eigenes Lied', id = null } = {}) {
   let tempo = 100;
@@ -96,10 +97,14 @@ export function leseNotation(text, { titel = 'Eigenes Lied', id = null } = {}) {
 
       if (kopf === '-' || kopf === 'P' || kopf === 'p' || kopf === '_') { schlag += dauer; continue; }
       for (const teil of kopf.split('+')) {
-        const n = leseNote(teil, letzteOktave);
-        if (!n) { fehler.push(`„${tok}“ verstehe ich nicht`); continue; }
+        const [name, fingerText] = teil.split('/');
+        const n = leseNote(name, letzteOktave);
+        const finger = fingerText !== undefined ? parseInt(fingerText, 10) : null;
+        if (!n || (fingerText !== undefined && !(finger >= 1 && finger <= 5))) { fehler.push(`„${tok}“ verstehe ich nicht`); continue; }
         letzteOktave = n.oktave;
-        noten.push({ t: schlag * schlagSek, d: dauer * schlagSek * 0.95, midi: n.midi, spur, vel: 80 });
+        const note = { t: schlag * schlagSek, d: dauer * schlagSek * 0.95, midi: n.midi, spur, vel: 80 };
+        if (finger) note.finger = finger;
+        noten.push(note);
       }
       schlag += dauer;
     }
