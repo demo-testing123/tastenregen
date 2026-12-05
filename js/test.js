@@ -721,6 +721,48 @@ async function alle() {
     return { ok, detail: `${stuecke.length} Stücke à ${hop} Werte, Abstand ${(abstand * 1000).toFixed(1)} ms, größte Abweichung ${abw.toExponential(1)}` };
   });
 
+  await pruefe('Verkleinerte Dateien (min/) sind aktuell – nach Änderungen: python werkzeuge/verkleinern.py', async () => {
+    const quellen = await (await fetch('min/quellen.json', { cache: 'no-store' })).json();
+    const veraltet = [];
+    for (const [pfad, soll] of Object.entries(quellen)) {
+      const text = (await (await fetch(pfad, { cache: 'no-store' })).text()).replace(/\r\n/g, '\n');
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      const ist = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (ist !== soll) veraltet.push(pfad);
+    }
+    return { ok: !veraltet.length && Object.keys(quellen).length >= 15, detail: veraltet.length ? 'veraltet: ' + veraltet.join(', ') : `${Object.keys(quellen).length} Dateien passen zu ihren Quellen` };
+  });
+
+  await pruefe('Verkleinerte Dateien (min/) rechnen genau wie die Quellen', async () => {
+    const v = '?m=' + Date.now();
+    const kH = await import('../min/hoeren.js' + v);
+    const kN = await import('../min/notation.js' + v);
+    const kU = await import('../min/uebungen.js' + v);
+    const kS = await import('../min/spiel.js' + v);
+    const kC = await import('../min/combo.js' + v);
+    await import('../min/lieder.js' + v); await import('../min/midi.js' + v); await import('../min/zeichnen.js' + v);
+    await import('../min/aufnahme.js' + v); await import('../min/klang.js' + v); await import('../min/erkennung.js' + v);
+    // Tonerkennung
+    const noten = folge([60, 64, 67, 72, 48, 55, 62, 62, 65], { abstand: 0.45, dauer: 0.4 });
+    const audio = klavier(SR, noten, noten[noten.length - 1].t + 1, { seed: 8, echt: true });
+    const text = (ev) => ev.map((e) => `${e.midi}@${e.t.toFixed(3)}${e.oberton ? 'o' : ''}`).join(' ');
+    const a = text(hoereAb(new Hoerer(SR), audio, SR)), b = text(hoereAb(new kH.Hoerer(SR), audio, SR));
+    // Notenleser und Übungen
+    const n1 = UEBUNGEN.map((u) => JSON.stringify(leseNotation(u.text).lied.noten)).join('');
+    const n2 = kU.UEBUNGEN.map((u) => JSON.stringify(kN.leseNotation(u.text).lied.noten)).join('');
+    // Spiel und Combo: Entchen per MIDI genau im Takt
+    const spiele = (SpielK, ComboK) => {
+      const s = new SpielK(entchen, ['ueben']); s.tempo = 1;
+      const c = new ComboK(); s.melde = (m) => (m.art === 'schritt' ? c.schritt(m.abweichung, 0, m.midis) : c.falsch(0, m.midi));
+      let t = 0;
+      while (!s.fertig && t < 60) { s.tick(0.01, 'warten', t); if (s.wartet) for (const m of s.aktuell.midis) s.eingabe(m, t, { quelle: 'midi' }); t += 0.01; }
+      return `${s.schritt}/${c.punkte}/${c.maxCombo}`;
+    };
+    const s1 = spiele(Spiel, Combo), s2 = spiele(kS.Spiel, kC.Combo);
+    const ok = a === b && a.length > 0 && n1 === n2 && s1 === s2;
+    return { ok, detail: `Erkennung ${a === b ? 'gleich' : 'VERSCHIEDEN'} (${a.split(' ').length} Anschläge), Übungen ${n1 === n2 ? 'gleich' : 'VERSCHIEDEN'}, Spiel+Combo ${s1} / ${s2}` };
+  });
+
   await pruefe('Aufnahme für Fehlersuche: WAV mit Protokoll schreiben und wieder lesen', () => {
     const a = new Float32Array(4800);
     for (let i = 0; i < a.length; i++) a[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 48000);

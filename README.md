@@ -48,7 +48,7 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
 - **Tempo** 20–150 %, **Anhören**-Modus, Takt vor und zurück, Sprung per Fortschrittsbalken.
 - Notennamen deutsch (H, B, Fis, Es) oder international.
 - **Handy und Tablet:** Passt nicht die ganze Klaviatur aufs Display, folgt der Ausschnitt den gerade gebrauchten Tasten. Tippen auf die Tasten geht auch mit mehreren Fingern. Der Bildschirm bleibt beim Spielen an. Über „Zum Startbildschirm“ lässt es sich wie eine App starten. Am besten quer aufs Notenpult stellen.
-- **Offline und schneller Start:** Nach dem ersten Besuch startet Tastenregen auch ohne Internet. Bei schlechtem Netz wartet es höchstens 2,5 s und nimmt dann die gespeicherte Fassung. Die Module laden gleichzeitig (`modulepreload`), GitHub Pages liefert sie mit gzip komprimiert (rund 100 KB beim ersten Besuch). Eigene Lieder und der Stand liegen ohnehin im Browser.
+- **Offline und schneller Start:** Nach dem ersten Besuch startet Tastenregen auch ohne Internet. Bei schlechtem Netz wartet es höchstens 2,5 s und nimmt dann die gespeicherte Fassung. Die Module laden gleichzeitig (`modulepreload`), verkleinert aus `min/` und von GitHub Pages zusätzlich mit gzip komprimiert (rund 80 KB beim ersten Besuch). Eigene Lieder und der Stand liegen ohnehin im Browser.
 - **Anhören** ändert den Übungsstand nicht. Nach dem Ende geht es zurück an die Stelle, an der du geübt hast.
 
 ## Bedienung
@@ -85,6 +85,16 @@ Tastenregen weiß, welche Töne im Lied gerade dran sind, und hört gezielt nach
 **Grenzen:** Sehr tiefe Basstöne (unter etwa C2) sind über das Mikrofon unsicher. Derselbe Ton, ganz ohne Absetzen schnell wiederholt, wird nicht immer erkannt. Dann einfach nochmal anschlagen, das Spiel wartet. Eine Stimme mit zufällig flacher Tonhöhe kann vereinzelt als Ton durchgehen, vor allem bevor der Klavierpegel gelernt ist. Wer sehr leise spielt, schaltet „Nur Klavier hören“ eventuell aus. Der Fehlerzähler ist am Mikrofon nur ungefähr und zählt nur, während man gerade spielt. Am zuverlässigsten ist ein Digitalpiano per MIDI.
 
 Die Prüfseite [`test.html`](test.html) testet Notenleser, Spiellogik und die Tonerkennung mit künstlich erzeugten Klaviertönen. Darunter ist ein simulierter Mitspieler, der Clair de Lune mit beiden Händen spielt, während das Spiel die rechte Hand abfragt. Ein echtes Klavier im Raum klingt anders als diese Simulation.
+
+## Verkleinerte Dateien (min/)
+
+Die App lädt verkleinerte Fassungen aus `min/`: ohne Kommentare, Einrückung und überflüssige Leerzeichen, rund 30 % kleiner. Die lesbaren Quellen liegen in `js/` und `style.css` und werden nur dort bearbeitet. Nach jeder Änderung neu verkleinern:
+
+```
+python werkzeuge/verkleinern.py
+```
+
+Die Prüfseite meldet, wenn `min/` nicht mehr zu den Quellen passt, und prüft, dass die verkleinerten Dateien genau so rechnen wie die Quellen.
 
 ## Lokal starten
 
