@@ -20,6 +20,7 @@ const jetztSek = () => performance.now() / 1000;
 const STANDARD = {
   empf: 5, namen: 'de', sicht: 4, stelleFinden: true, nachsichtig: true, nurKlavier: true,
   begleitung: false, tastenklang: true, tempo: 100, modus: 'warten', oktave: 4, midi: false,
+  eingang: '', eingangName: '', // gewählter Audio-Eingang (leer = Standard des Geräts)
 };
 let einst = { ...STANDARD };
 try { Object.assign(einst, JSON.parse(localStorage.getItem('tastenregen.einstellungen')) || {}); } catch { /* egal */ }
@@ -494,6 +495,8 @@ function eingabe(midi, quelle, extra = {}) {
     // Mikrofon: Nur ein Ton, der gerade dran ist, startet das Spiel – kein Geräusch im Raum.
     if (quelle === 'mikro' && !spiel.aktuell?.midis.has(midi)) { if (zeigen) gehoert.push({ midi, t: jetzt }); return; }
     starte();
+    // Wer mit dem fälligen Ton startet, meint ihn auch: Vorlauf überspringen, sonst zählte er als „zu früh“
+    if (spiel.aktuell?.midis.has(midi) && spiel.aktuell.t > spiel.zeit) spiel.zeit = spiel.aktuell.t;
   }
   const vor = spiel.schritt;
   const r = spiel.eingabe(midi, jetzt, { quelle, ...extra });
@@ -509,46 +512,149 @@ function eingabe(midi, quelle, extra = {}) {
   if (spiel.schritt !== vor) speichereStand();
 }
 
-// Mikrofon
-async function mikroUmschalten() {
-  if (mikro) {
-    if (aufnahme) beendeAufnahme();
-    mikro.hoerer.stoppe();
-    mikro.stream.getTracks().forEach((t) => t.stop());
-    mikro.quelle.disconnect();
-    mikro = null;
-    $('btnMikro').classList.remove('an');
-    $('btnMikro').querySelector('span').textContent = 'Mikrofon';
-    setzePegelBalken(0);
-    $('btnEinpegeln').disabled = true;
-    $('btnAufnahme').disabled = true;
-    if (!laeuft) wachHalten(false);
-    if (spiel) spiel.nachsichtig = false;
-    zeigeMikroCheck();
-    toast('Mikrofon aus');
+// ---------- Eingang: eingebautes Mikrofon, USB-Soundkarte, Line-In (Klinke) ----------
+async function eingaenge() {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch { return []; }
+}
+
+/** Der gewählte Eingang, wenn er angeschlossen ist – notfalls am Namen erkannt (die Kennung kann sich ändern). */
+async function gewaehlterEingang() {
+  if (!einst.eingang) return null;
+  const liste = await eingaenge();
+  return liste.find((d) => d.deviceId === einst.eingang) || (einst.eingangName && liste.find((d) => d.label === einst.eingangName)) || null;
+}
+
+// „Standard - Mikrofon (USB Audio)“ → „Mikrofon (USB Audio)“ (Chrome nennt so den Standard des Systems)
+const ohneStandard = (label) => label.replace(/^(Standard|Default|Kommunikation|Communications)\s*-\s*/i, '');
+
+async function fuelleEingaenge() {
+  const sel = $('eingang');
+  const alle = await eingaenge();
+  const std = alle.find((d) => d.deviceId === 'default');
+  const liste = alle.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const opts = [new Option(std?.label ? `Standard des Geräts (${ohneStandard(std.label)})` : 'Standard des Geräts', '')];
+  liste.forEach((d, i) => opts.push(new Option(d.label || `Eingang ${i + 1}`, d.deviceId)));
+  if (einst.eingang && !liste.some((d) => d.deviceId === einst.eingang)) {
+    opts.push(new Option(`${einst.eingangName || 'Gewählter Eingang'} (nicht angeschlossen)`, einst.eingang));
+  }
+  sel.replaceChildren(...opts);
+  sel.value = einst.eingang;
+  $('eingangHinweis').textContent = liste.some((d) => d.label)
+    ? 'Klavier per Klinkenkabel? Dann hier die USB-Soundkarte bzw. den Line-Eingang wählen.'
+    : 'Klavier per Klinkenkabel? Dann hier die USB-Soundkarte bzw. den Line-Eingang wählen. Die Namen erscheinen, sobald das Mikrofon einmal an war.';
+}
+
+$('eingang').onchange = async () => {
+  const id = $('eingang').value;
+  const d = (await eingaenge()).find((x) => x.deviceId === id);
+  einst.eingang = id;
+  einst.eingangName = id ? d?.label || einst.eingangName : '';
+  speichereEinst();
+  if (mikro) await mikroNeuStarten();
+};
+
+/** Mikrofon mit dem jetzt passenden Eingang neu öffnen (Eingang gewählt, eingesteckt oder abgezogen). */
+async function mikroNeuStarten(hinweis) {
+  if (!mikro || mikro.wechselt) return;
+  mikro.wechselt = true;
+  mikroAus(true);
+  await mikroAn({ hinweis });
+  if (!mikro) { if (!laeuft) wachHalten(false); if (spiel) spiel.nachsichtig = false; zeigeMikroCheck(); }
+}
+
+/** Steckt jemand etwas ein oder ab, den richtigen Eingang nehmen. */
+async function pruefeEingangWechsel() {
+  if ($('dlgEinst').open) fuelleEingaenge();
+  if (!mikro || mikro.wechselt) return;
+  const jetzt = mikro.stream.getAudioTracks()[0]?.getSettings?.() || {};
+  if (einst.eingang) {
+    // gewählter Eingang wieder da, läuft aber noch über einen anderen?
+    const wahl = await gewaehlterEingang();
+    if (wahl && jetzt.deviceId && wahl.deviceId !== jetzt.deviceId) mikroNeuStarten(`Eingang: ${wahl.label || 'gewählt'}`);
     return;
   }
+  // Standard gewählt und das System hat umgestellt (z. B. USB-Soundkarte eingesteckt)?
+  const std = (await eingaenge()).find((d) => d.deviceId === 'default');
+  if (std?.groupId && jetzt.groupId && std.groupId !== jetzt.groupId) mikroNeuStarten(`Neuer Eingang: ${ohneStandard(std.label) || 'Standard'}`);
+}
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { pruefeEingangWechsel(); });
+
+// Mikrofon
+function mikroUmschalten() {
+  if (mikro) { mikroAus(); return; }
+  mikroAn();
+}
+
+function mikroAus(still = false) {
+  if (!mikro) return;
+  if (aufnahme) beendeAufnahme();
+  mikro.hoerer.stoppe();
+  mikro.stream.getTracks().forEach((t) => t.stop());
+  mikro.quelle.disconnect();
+  mikro = null;
+  $('btnMikro').classList.remove('an');
+  $('btnMikro').querySelector('span').textContent = 'Mikrofon';
+  setzePegelBalken(0);
+  $('btnEinpegeln').disabled = true;
+  $('btnAufnahme').disabled = true;
+  if (still) return;
+  if (!laeuft) wachHalten(false);
+  if (spiel) spiel.nachsichtig = false;
+  zeigeMikroCheck();
+  toast('Mikrofon aus');
+}
+
+/** Mikrofon mit dem gewählten Eingang öffnen – ist der nicht da, den Standard nehmen. */
+async function oeffneEingang() {
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  let wahl = await gewaehlterEingang();
+  const mit = (d) => navigator.mediaDevices.getUserMedia({ audio: d ? { ...audio, deviceId: { exact: d.deviceId } } : audio });
+  let stream;
+  try {
+    stream = await mit(wahl);
+  } catch (err) {
+    if (!wahl || err.name === 'NotAllowedError') throw err;
+    wahl = null;
+    stream = await mit(null);
+  }
+  // Ohne Erlaubnis verrät der Browser die Eingänge nicht – jetzt nachsehen, ob der gewählte doch da ist
+  if (einst.eingang && !wahl) {
+    wahl = await gewaehlterEingang();
+    if (wahl) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = await mit(wahl);
+    } else {
+      toast(`„${einst.eingangName || 'Gewählter Eingang'}“ ist nicht angeschlossen – nehme den Standard-Eingang.`, 4500);
+    }
+  }
+  return stream;
+}
+
+async function mikroAn({ hinweis } = {}) {
   if (!navigator.mediaDevices?.getUserMedia) { toast('Dieser Browser erlaubt hier kein Mikrofon (HTTPS nötig).', 4000); return; }
   try {
     const ctx = klang.bereit();
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const stream = await oeffneEingang();
     const quelle = ctx.createMediaStreamSource(stream);
     const spur = stream.getAudioTracks()[0];
     const geraet = spur?.getSettings ? spur.getSettings() : {};
     // Regelt das Gerät die Lautstärke selbst, zählt der Abstand zum Rauschen statt des Pegels.
     const pegelArt = geraet?.autoGainControl === true ? 'relativ' : 'absolut';
     // Tonerkennung im Hintergrund (AudioWorklet + Worker), sonst im Hauptthread
+    const name = spur?.label || '';
     const hoerer = new Erkennung(ctx, quelle, {
-      empf: einst.empf, nurKlavier: einst.nurKlavier, pegelArt, klavierListe: gemerkterKlavierpegel(pegelArt, ctx.sampleRate),
+      empf: einst.empf, nurKlavier: einst.nurKlavier, pegelArt, klavierListe: gemerkterKlavierpegel(pegelArt, ctx.sampleRate, name),
     }, mikroErgebnis);
     // Was macht das Gerät mit dem Ton? Viele Handys regeln trotz Bitte selbst nach.
-    mikro = { ctx, stream, quelle, hoerer, geraet, name: spur?.label || '', zuLaut: -Infinity };
+    // spitze/lautZuletzt: Kommt am Eingang überhaupt etwas an? (Kabel im falschen Loch, Klavier leise)
+    mikro = { ctx, stream, quelle, hoerer, geraet, name, zuLaut: -Infinity, seit: jetztSek(), spitze: { wert: -120, zeit: 0 }, lautZuletzt: -Infinity };
     erwartetSchluessel = '';
     aktualisiereErwartet();
     await hoerer.starte();
-    // Mikrofon weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Sauber ausschalten.
+    // Eingang weg (abgezogen, Erlaubnis entzogen, anderes Programm)? Mit dem Standard weitermachen.
     stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-      if (mikro?.stream === stream) { mikroUmschalten(); toast('Das Mikrofon ist nicht mehr verfügbar.', 4000); }
+      if (mikro?.stream === stream) mikroNeuStarten('Eingang getrennt – weiter mit dem Standard-Eingang');
     });
     wachHalten(true);
     $('btnMikro').classList.add('an');
@@ -557,7 +663,8 @@ async function mikroUmschalten() {
     $('btnEinpegeln').disabled = false;
     $('btnAufnahme').disabled = false;
     const regelt = geraet.autoGainControl === true || geraet.noiseSuppression === true;
-    toast(regelt
+    if (hinweis) toast(hinweis, 3500);
+    else toast(regelt
       ? 'Mikrofon an. Dein Gerät regelt die Lautstärke selbst – Tastenregen gleicht das aus. Kurz still sein zum Einpegeln.'
       : 'Mikrofon an – spiel einfach los. Zum Einpegeln kurz still sein.', regelt ? 5000 : 3500);
     zeigeMikroCheck();
@@ -569,8 +676,15 @@ async function mikroUmschalten() {
 /** Neue Anschläge vom Mikrofon (aus dem Hintergrund-Thread oder dem Rückfall im Hauptthread). */
 function mikroErgebnis({ ev, spitze }) {
   if (!mikro) return;
-  if (spitze > 0.98) mikro.zuLaut = jetztSek();
+  const jetzt = jetztSek();
+  if (spitze > 0.98) mikro.zuLaut = jetzt;
+  // Kommt am Eingang etwas an? Höchster Pegel der letzten Sekunden
+  const p = mikro.hoerer.pegel;
+  if (p > stilleDb()) mikro.lautZuletzt = jetzt;
+  if (p > mikro.spitze.wert || jetzt - mikro.spitze.zeit > 8) mikro.spitze = { wert: p, zeit: jetzt };
   if (aufnahme) protokolliere(ev);
+  // Liefert das Klavier per MIDI, zählt das Mikrofon nicht – sonst käme jeder Ton doppelt an
+  if (midiSpielt()) return;
   for (const e of ev) eingabe(e.midi, 'mikro', { oberton: e.oberton, eltern: e.eltern, deutlich: e.deutlich, beginn: e.t, wert: e.wert });
 }
 
@@ -590,10 +704,11 @@ function aktualisiereErwartet() {
 
 // Wie laut das Klavier am Mikrofon ankommt, wird gelernt und gemerkt (gleicher Platz fürs Handy).
 const KLAVIER_SPEICHER = 'tastenregen.klavierpegel';
-function gemerkterKlavierpegel(pegelArt, sampleRate) {
+function gemerkterKlavierpegel(pegelArt, sampleRate, eingang) {
   try {
     const g = JSON.parse(localStorage.getItem(KLAVIER_SPEICHER));
-    if (g && g.art === pegelArt && g.sr === sampleRate) return g.liste || [];
+    // Übers Kabel kommt das Klavier ganz anders laut an als übers Handy-Mikrofon
+    if (g && g.art === pegelArt && g.sr === sampleRate && (g.eingang === undefined || g.eingang === eingang)) return g.liste || [];
   } catch { /* nichts gemerkt */ }
   return [];
 }
@@ -603,7 +718,7 @@ function lerneKlavier(wert) {
   h.lerneKlavier(wert);
   if (jetztSek() - klavierGemerkt > 5) {
     klavierGemerkt = jetztSek();
-    localStorage.setItem(KLAVIER_SPEICHER, JSON.stringify({ art: h.pegelArt, sr: mikro.ctx.sampleRate, liste: h.klavierListe }));
+    localStorage.setItem(KLAVIER_SPEICHER, JSON.stringify({ art: h.pegelArt, sr: mikro.ctx.sampleRate, eingang: mikro.name, liste: h.klavierListe }));
   }
 }
 
@@ -679,6 +794,38 @@ $('btnAufnahmeTeilen').onclick = async () => {
   try { await navigator.share({ files: [aufnahmeDatei], title: 'Tastenregen-Aufnahme' }); } catch { /* abgebrochen */ }
 };
 
+// Unter diesem Pegel (dBFS) erkennt der Hörer nichts – gleiche Grenze wie sein pegelTor
+const stilleDb = () => -50 - 2.5 * einst.empf;
+/** Mikrofon an, aber seit `sek` Sekunden kommt am Eingang nichts Hörbares an? */
+function keinSignal(sek = 6) {
+  if (!mikro || midiSpielt()) return false;
+  const jetzt = jetztSek();
+  return jetzt - mikro.seit > sek && jetzt - mikro.lautZuletzt > sek;
+}
+
+// MIDI-Zustand in den Einstellungen
+function zeigeMidiInfo() {
+  const info = $('midiInfo');
+  const zeile = (text, art) => { const d = document.createElement('div'); d.textContent = text; if (art) d.className = art; return d; };
+  let inhalt;
+  if (!navigator.requestMIDIAccess) {
+    inhalt = [zeile('🎹 MIDI: Dieser Browser kann kein MIDI – Chrome oder Edge nehmen (am iPhone geht MIDI im Browser nicht).')];
+  } else if (!midiZugang) {
+    inhalt = [zeile('🎹 MIDI: aus. Ist das Klavier per USB-Kabel verbunden, oben auf 🎹 tippen.')];
+  } else if (!midiZugang.inputs.size) {
+    inhalt = [
+      zeile('🎹 MIDI: kein Gerät gefunden.', 'warn'),
+      zeile('Klavier einschalten. USB-Kabel in die eckige Buchse „USB to Host“ am Klavier stecken (nicht in die flache für USB-Sticks). Ein Datenkabel nehmen – manche Ladekabel können keine Daten. Am Handy: USB-OTG-Adapter.', 'warn'),
+    ];
+  } else {
+    const namen = [...midiZugang.inputs.values()].map((i) => i.name).join(', ');
+    const zuletzt = midiSpielt() ? ' – liefert Töne, das Mikrofon zählt solange nicht'
+      : letzterMidiTon !== null ? ` – zuletzt ${name(letzterMidiTon)}` : ' – noch keine Taste gedrückt';
+    inhalt = [zeile(`🎹 MIDI: ${namen}${zuletzt}`, 'gut')];
+  }
+  info.replaceChildren(...inhalt);
+}
+
 // Mikrofon-Check in den Einstellungen
 function zeigeMikroCheck() {
   const info = $('mikroInfo');
@@ -694,7 +841,13 @@ function zeigeMikroCheck() {
   const ns = status(g.noiseSuppression, 'Rauschunterdrückung: an – kann leise Töne schlucken', 'Rauschunterdrückung: aus');
   if (ns) ul.append(zeile(ns, g.noiseSuppression ? 'warn' : 'gut'));
   if (g.autoGainControl === undefined && g.noiseSuppression === undefined) ul.append(zeile('Dein Browser verrät nicht, ob er den Ton bearbeitet.'));
-  if (jetztSek() - mikro.zuLaut < 3) ul.append(zeile('Zu laut – das Mikrofon übersteuert. Handy weiter weg stellen.', 'warn'));
+  if (jetztSek() - mikro.zuLaut < 3) ul.append(zeile('Zu laut – der Eingang übersteuert. Handy weiter weg stellen bzw. bei Kabel die Lautstärke am Klavier leiser drehen.', 'warn'));
+  if (midiSpielt()) ul.append(zeile('MIDI liefert gerade die Töne – das Mikrofon zählt solange nicht.', 'gut'));
+  else if (keinSignal()) {
+    ul.append(zeile(`Am Eingang kommt fast nichts an (höchstens ${Math.round(mikro.spitze.wert)} dB). Spiel ein paar Töne – bleibt es so:`, 'warn'));
+    ul.append(zeile('Kabel: Stecker in den Mikrofon- oder Line-Eingang, nicht in den Kopfhörer-Ausgang. Ein 3-poliger Klinkenstecker in einer 4-poligen Headset-Buchse liefert keinen Ton (dafür gibt es Y-Adapter Kopfhörer/Mikrofon). Lautstärke am Klavier aufdrehen.', 'warn'));
+    ul.append(zeile('Oben unter „Eingang“ prüfen, ob der richtige gewählt ist.', 'warn'));
+  }
   if (einst.nurKlavier) {
     const n = mikro.hoerer.klavierListe.length;
     ul.append(n >= 3
@@ -736,6 +889,7 @@ setInterval(() => {
     $('pegelCheck').style.width = '0';
   }
   zeigeMikroCheck();
+  zeigeMidiInfo();
   if (aufnahme) zeigeAufnahme();
 }, 250);
 
@@ -743,7 +897,12 @@ let zuLautGemeldet = -Infinity;
 setInterval(() => {
   if (mikro && jetztSek() - mikro.zuLaut < 1 && jetztSek() - zuLautGemeldet > 30) {
     zuLautGemeldet = jetztSek();
-    toast('Zu laut fürs Mikrofon – stell das Handy etwas weiter weg vom Klavier.', 4500);
+    toast('Zu laut fürs Mikrofon – stell das Handy weiter weg bzw. dreh bei Kabel das Klavier leiser.', 4500);
+  }
+  // Läuft das Spiel, aber am Eingang kommt gar nichts an? Einmal je Mikrofon-Start Bescheid sagen
+  if (mikro && laeuft && !mikro.stilleGemeldet && keinSignal(12)) {
+    mikro.stilleGemeldet = true;
+    toast('Am Eingang kommt kein Ton an – unter Einstellungen › Anschluss steht, woran es liegen kann.', 6000);
   }
 }, 500);
 
@@ -756,10 +915,18 @@ $('btnEinpegeln').onclick = () => {
 };
 
 // MIDI
+let letzteMidiNote = -Infinity, letzterMidiTon = null;
+/** Kamen gerade Töne per MIDI? Dann hat MIDI Vorrang vor dem Mikrofon. */
+const midiSpielt = () => jetztSek() - letzteMidiNote < 8;
+
 function midiNachricht(e) {
   const [st, d1, d2] = e.data;
   const art = st & 0xf0;
-  if (art === 0x90 && d2 > 0) eingabe(d1, 'midi');
+  if (art === 0x90 && d2 > 0) {
+    letzteMidiNote = jetztSek();
+    letzterMidiTon = d1;
+    eingabe(d1, 'midi');
+  }
 }
 
 async function midiAn(still = false) {
@@ -769,9 +936,18 @@ async function midiAn(still = false) {
   }
   try {
     midiZugang = await navigator.requestMIDIAccess();
+    let vorher = null;
     const verbinde = () => {
       const namen = [];
       for (const inp of midiZugang.inputs.values()) { inp.onmidimessage = midiNachricht; namen.push(inp.name); }
+      // Klavier eingesteckt oder abgezogen, während die Seite offen ist
+      if (vorher) {
+        const neu = namen.filter((n) => !vorher.includes(n));
+        if (neu.length) toast(`🎹 ${neu[0]} verbunden – die Töne kommen jetzt direkt per MIDI.`, 4000);
+        else if (namen.length < vorher.length) toast('MIDI-Gerät getrennt.', 3000);
+      }
+      vorher = namen;
+      if ($('dlgEinst').open) zeigeMidiInfo();
       const b = $('btnMidi');
       b.classList.toggle('an', namen.length > 0);
       b.classList.toggle('warn', namen.length === 0);
@@ -858,7 +1034,7 @@ $('btnVor').onclick = () => taktSprung(1);
 $('btnMikro').onclick = mikroUmschalten;
 $('btnMidi').onclick = () => midiAn(false);
 $('btnLieder').onclick = () => { zeigeLiederliste(); $('dlgLieder').showModal(); };
-$('btnEinst').onclick = () => $('dlgEinst').showModal();
+$('btnEinst').onclick = () => { fuelleEingaenge(); zeigeMidiInfo(); zeigeMikroCheck(); $('dlgEinst').showModal(); };
 
 let anhoerenAb = null; // Übungsstelle, bevor man auf „Anhören“ umgeschaltet hat
 for (const b of document.querySelectorAll('#modusGruppe button')) {
@@ -1017,6 +1193,8 @@ aktualisiereKnoepfe();
 groesse();
 requestAnimationFrame(bild);
 if (einst.midi) midiAn(true);
+// MIDI schon einmal erlaubt? Dann gleich verbinden (fragt nicht nach)
+else navigator.permissions?.query({ name: 'midi' }).then((p) => { if (p.state === 'granted') midiAn(true); }).catch(() => {});
 
 (async () => {
   const ausAdresse = decodeURIComponent((location.hash.match(/lied=([^&]+)/) || [])[1] || '');

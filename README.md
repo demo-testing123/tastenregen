@@ -40,7 +40,11 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
   8. Zwölftakt-Blues mit Shuffle-Bass (schwer)
   9. Riff-Blues (schwer)
   10. Boogie-Woogie mit Walking-Bass (schwer)
-- **Eingänge:** Mikrofon (akustisches Klavier), Digitalpiano über USB-/Bluetooth-MIDI, Computertastatur oder Klick auf die Tasten.
+- **Eingänge:** Mikrofon (akustisches Klavier), Digitalpiano über USB-/Bluetooth-MIDI oder per Klinkenkabel, Computertastatur oder Klick auf die Tasten.
+  - **Eingang wählen** (Einstellungen › Anschluss): eingebautes Mikrofon, USB-Soundkarte oder Line-Eingang. Die Wahl wird gemerkt. Wird etwas eingesteckt oder abgezogen, wechselt Tastenregen von selbst auf den passenden Eingang.
+  - **MIDI hat Vorrang:** Kommen Töne per MIDI, zählt das Mikrofon solange nicht – sonst käme jeder Ton doppelt an. War MIDI schon einmal erlaubt, verbindet es sich beim Start von selbst. Ein Klavier, das später eingesteckt wird, meldet sich mit Namen.
+  - **Anschluss-Check:** Kommt am Eingang nichts an (Kabel im Kopfhörer-Ausgang, 3-poliger Stecker in 4-poliger Headset-Buchse, Klavier zu leise) oder findet sich kein MIDI-Gerät, stehen dort die Gründe. Läuft das Spiel ohne Ton am Eingang, kommt ein Hinweis.
+  - Der gelernte Klavierpegel wird je Eingang gemerkt (übers Kabel kommt das Klavier anders laut an als übers Mikrofon).
 - **Wartemodus:** Die nächste Note bleibt an der Linie stehen und leuchtet auf der Klaviatur, bis sie gespielt wird.
 - **Stand merken:** Je Lied wird gespeichert, wo du warst. Beim Öffnen steht „Weiter bei Takt …“.
 - **Stelle finden:** Spielst du woanders im Lied weiter, erkennt das Spiel nach vier passenden Tönen, wo du bist, und springt dorthin.

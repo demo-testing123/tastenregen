@@ -135,7 +135,12 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
   <form method="dialog" class="dialog-kopf"><h2>Einstellungen</h2><button class="schliessen" aria-label="Schließen">✕</button></form>
   <div class="einst">
     <section class="mikrocheck" aria-labelledby="mikroTitel">
-      <h3 id="mikroTitel">🎤 Mikrofon-Check</h3>
+      <h3 id="mikroTitel">🔌 Anschluss &amp; Mikrofon-Check</h3>
+      <label class="eingang">Eingang
+        <select id="eingang"><option value="">Standard des Geräts</option></select>
+      </label>
+      <small id="eingangHinweis">Klavier per Klinkenkabel? Dann hier die USB-Soundkarte bzw. den Line-Eingang wählen. Die Namen erscheinen, sobald das Mikrofon einmal an war.</small>
+      <div id="midiInfo" class="klein"></div>
       <div id="mikroInfo" class="klein">Mikrofon ist aus. Tippe oben auf 🎤.</div>
       <div class="zeile links">
         <span class="pegel gross" title="Mikrofonpegel"><span id="pegelCheck"></span></span>
@@ -148,6 +153,7 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
       </div>
       <small>Hakt die Erkennung? Aufnahme starten, Dialog schließen und die Stelle spielen (höchstens 60 s). Die Datei enthält den Ton und was Tastenregen erkannt hat – sie bleibt auf dem Gerät, bis du sie speicherst oder teilst.</small>
       <small>Tipps: Handy 0,5–1 m vom Klavier entfernt hinstellen, nicht auf den Deckel legen. Beim Einpegeln 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen – daran lernt Tastenregen, wie laut dein Klavier ist.</small>
+      <small>Digitalpiano: Am genauesten ist ein USB-Kabel (MIDI, Knopf 🎹 oben) – dann wird das Mikrofon nicht gebraucht. Per Klinke: Kopfhörerausgang des Klaviers in den Mikrofon- oder Line-Eingang, Lautstärke am Klavier etwa auf halb.</small>
     </section>
     <label>Empfindlichkeit Mikrofon
       <span class="zeile"><input type="range" id="empf" min="1" max="10" step="1" value="5"><output id="empfWert">5</output></span>

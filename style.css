@@ -174,6 +174,8 @@ button:disabled { opacity: .45; cursor: default; }
 .mikrocheck .warn { color: var(--gold); }
 .mikrocheck .gut { color: var(--gut); }
 .mikrocheck .aufnahme { flex-wrap: wrap; gap: 6px; }
+.mikrocheck .eingang { display: grid; gap: 4px; font-weight: 600; }
+.mikrocheck .eingang select { max-width: 100%; }
 #btnAufnahme.nimmt, #btnMikro.nimmt { border-color: #e5484d; color: #ff8b8e; animation: nimmt 1.2s ease-in-out infinite; }
 @keyframes nimmt { 50% { box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.35); } }
 @media (prefers-reduced-motion: reduce) { #btnAufnahme.nimmt, #btnMikro.nimmt { animation: none; } }
