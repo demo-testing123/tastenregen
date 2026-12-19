@@ -14,12 +14,14 @@ if(d.art!=='ergebnis')return;this._pegel=d.pegel;this.rechenzeit=this.rechenzeit
 if(this._protokoll&&d.protokoll)this._protokoll.push(...d.protokoll);this.einst.klavierListe=d.klavierListe;this.beiErgebnis({ev:d.ev,spitze:d.spitze});}
 stoppeHintergrund(){clearInterval(this.zeitUhr);try{if(this.knoten)this.quelle.disconnect(this.knoten);}catch{}
 this.knoten?.disconnect();this.stumm?.disconnect();this.worker?.terminate();this.knoten=this.stumm=this.worker=null;}
-neuerLokalerHoerer(){const h=new Hoerer(this.ctx.sampleRate);h.setzeEmpfindlichkeit(this.einst.empf);h.nurKlavier=this.einst.nurKlavier;h.pegelArt=this.einst.pegelArt;h.setzeKlavier(this.einst.klavierListe);h.protokoll=this._protokoll;return h;}
+neuerLokalerHoerer(){const h=new Hoerer(this.ctx.sampleRate);h.setzeEmpfindlichkeit(this.einst.empf);h.nurKlavier=this.einst.nurKlavier;h.kabel=!!this.einst.kabel;h.pegelArt=this.einst.pegelArt;h.setzeKlavier(this.einst.klavierListe);h.protokoll=this._protokoll;return h;}
 starteLokal(){this.lokal=this.neuerLokalerHoerer();const analyser=this.ctx.createAnalyser();analyser.fftSize=this.lokal.fenster;analyser.smoothingTimeConstant=0;this.quelle.connect(analyser);this.analyser=analyser;const buf=new Float32Array(analyser.fftSize);const neu=Math.round(this.ctx.sampleRate*0.025);this.uhr=setInterval(()=>{analyser.getFloatTimeDomainData(buf);let spitze=0;for(let i=buf.length-neu;i<buf.length;i++){const a=Math.abs(buf[i]);if(a>spitze)spitze=a;}
 this.lokal.erwartet=this.erwartet;this.lokal.ziel=this.ziel;const t0=performance.now();const ev=this.lokal.verarbeite(buf,jetztSek());const ms=performance.now()-t0;this.rechenzeit=this.rechenzeit===undefined?ms:0.95*this.rechenzeit+0.05*ms;this.beiErgebnis({ev,spitze});},25);}
 setzeErwartet(erwartet,ziel){this.erwartet=erwartet;this.ziel=ziel;if(!this.worker)return;const e=erwartet?[...erwartet]:null,z=ziel?[...ziel]:null;const text=JSON.stringify([e,z]);if(text===this.erwartetText)return;this.erwartetText=text;this.worker.postMessage({art:'erwartet',erwartet:e,ziel:z});}
 setzeEmpfindlichkeit(wert){this.einst.empf=wert;if(this.lokal)this.lokal.setzeEmpfindlichkeit(wert);else this.worker?.postMessage({art:'empf',wert});}
 set nurKlavier(wert){this.einst.nurKlavier=wert;if(this.lokal)this.lokal.nurKlavier=wert;else this.worker?.postMessage({art:'nurKlavier',wert});}
+get kabel(){return!!this.einst.kabel;}
+set kabel(wert){this.einst.kabel=wert;if(this.lokal)this.lokal.kabel=wert;else this.worker?.postMessage({art:'kabel',wert});}
 lerneKlavier(wert){if(this.lokal){this.lokal.lerneKlavier(wert);return;}
 if(!Number.isFinite(wert))return;this.einst.klavierListe=[...this.einst.klavierListe,wert].slice(-16);this.worker?.postMessage({art:'lerne',wert});}
 neuEinpegeln(){this.einst.klavierListe=[];this.erwartetText='';if(this.lokal){this.lokal=this.neuerLokalerHoerer();return;}

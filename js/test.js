@@ -798,6 +798,42 @@ async function alle() {
     return { ok: w.sr === 48000 && w.samples.length === a.length && fehler < 1e-4 && w.daten?.log?.[0]?.m === 69, detail: `${w.samples.length} Werte, ${w.sr} Hz, größte Abweichung ${fehler.toExponential(1)}, Protokoll ${JSON.stringify(w.daten?.log)}` };
   });
 
+  // ---------- Digitalpiano per Kabel ----------
+  await pruefe('Kabel: Digitalpiano verstummt beim Loslassen sofort, mit Netzbrummen – Kabel-Modus zählt kurze Töne', () => {
+    // Kurz angetippte Töne (0,12 s), danach sofort Stille wie beim Digitalpiano über die Leitung,
+    // dazu Brummen (50 Hz und ungerade Vielfache) wie bei einer Erdschleife mit Laptop-Netzteil.
+    const midis = [60, 62, 64, 65, 67, 69, 71, 72, 69, 67, 65, 64];
+    const noten = folge(midis, { abstand: 0.6, dauer: 0.12, start: 1.5 });
+    const gesamt = noten.at(-1).t + 1.5;
+    const audio = klavier(SR, noten, gesamt, { raum: false, rauschen: 0.00005, seed: 21 });
+    const tor = new Float32Array(audio.length);
+    const rampe = Math.round(0.004 * SR);
+    for (const n of noten) {
+      const a = Math.round(n.t * SR), b = Math.round((n.t + n.d) * SR);
+      for (let i = a; i < b + rampe && i < tor.length; i++) tor[i] = Math.max(tor[i], i < b ? 1 : 1 - (i - b) / rampe);
+    }
+    for (let i = 0; i < audio.length; i++) {
+      const t = i / SR;
+      audio[i] = audio[i] * tor[i] + 0.03 * Math.sin(2 * Math.PI * 50 * t) + 0.006 * Math.sin(2 * Math.PI * 150 * t) +
+        0.002 * Math.sin(2 * Math.PI * 250 * t) + 0.001 * Math.sin(2 * Math.PI * 350 * t);
+    }
+    const lauf = (kabel) => {
+      const h = new Hoerer(SR);
+      h.kabel = kabel;
+      // wie im Spiel: der jeweils nächste Ton ist dran
+      let i = 0;
+      const ev = hoereAb(h, audio, SR, {
+        vorher: (t) => { while (i < noten.length - 1 && t > noten[i].t + 0.35) i++; h.erwartet = new Set([noten[i].midi]); h.ziel = h.erwartet; },
+      });
+      return vergleiche(noten, ev.filter((e) => !e.oberton));
+    };
+    const ohne = lauf(false), mit = lauf(true);
+    return {
+      ok: mit.treffer === noten.length && mit.unerklaert.length === 0 && mit.treffer >= ohne.treffer,
+      detail: `mit Kabel-Modus: ${bericht(mit)} · ohne: Treffer ${ohne.treffer}/${noten.length}`,
+    };
+  });
+
   // ---------- Nur Klavier: Nebengeräusche ignorieren ----------
   await pruefe('Nur Klavier: Tippen, Klopfen, Geschirr, Schritte, Rascheln (20 s), Spiel wartet', () => {
     const r = wartendHoeren(geraeusche(SR, 20));

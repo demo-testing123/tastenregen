@@ -377,6 +377,10 @@ export class Hoerer {
     this.ziel = null;
     this.haltenFremd = HALTEN_FREMD;
     this.nurKlavier = true;      // Klavier-Merkmale (Anschlag, Teiltöne, Abklingen) auch für Töne, die dran sind
+    // Klavier per Kabel (Klinke): Über die Leitung kommen kein Klopfen, keine Stimmen und kein
+    // Geschirr – und ein Digitalpiano verstummt beim Loslassen der Taste sofort. Dann zählt das
+    // Abklingen für die gesuchten Töne nicht.
+    this.kabel = false;
     this.statistik = [];         // was zuletzt erkannt oder warum verworfen wurde (für den Mikrofon-Check)
     this.roh = feld(-180);       // Stärke ohne Bezug aufs Rauschen (dB, wie laut am Mikrofon)
     // Wie laut kommt das Klavier an? Aus Treffern gelernt (Median). 'absolut' =
@@ -734,8 +738,9 @@ export class Hoerer {
       // (Im kurzen Fenster nur, wenn dort tiefe Teiltöne liegen – bei Basstönen sind
       // es hohe Obertöne, die nach dem Anschlag schnell verklingen.)
       const tiefeTeile = this.tasten[e.midi - TIEFSTE].hStart <= 4;
-      if (tiefeTeile && this.kurzS[e.midi] < e.kurzSpitze - this.abfallMax) { weg('verklingt (kurz)'); continue; }
-      if (streng && this.staerke[e.midi] < e.langSpitze - this.abfallMax) { weg('verklingt (lang)'); continue; }
+      const abklingen = !(this.kabel && erw);
+      if (abklingen && tiefeTeile && this.kurzS[e.midi] < e.kurzSpitze - this.abfallMax) { weg('verklingt (kurz)'); continue; }
+      if (abklingen && streng && this.staerke[e.midi] < e.langSpitze - this.abfallMax) { weg('verklingt (lang)'); continue; }
       // Mehrere klare Teiltöne müssen bleiben – Rauschen (Rascheln, Wasser) trifft nur zufällig einen.
       if (streng && this.tonZahl[e.midi] < Math.min(erw ? this.zielTeile : 2, this.tonNoetig[e.midi])) { weg('teiltöne'); continue; }
       // Anschlag: Hammergeräusch oder ein Ton, der sofort voll da ist (≤ 60 ms im kurzen

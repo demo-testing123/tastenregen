@@ -17,6 +17,7 @@ function neuerHoerer(d) {
   h = new Hoerer(d.sr);
   h.setzeEmpfindlichkeit(d.empf ?? 5);
   h.nurKlavier = d.nurKlavier ?? true;
+  h.kabel = d.kabel ?? false;
   h.pegelArt = d.pegelArt ?? 'absolut';
   h.setzeKlavier(d.klavierListe || []);
   h.protokoll = protokoll ? [] : null;
@@ -78,6 +79,7 @@ onmessage = (e) => {
       break;
     case 'empf': h.setzeEmpfindlichkeit(d.wert); break;
     case 'nurKlavier': h.nurKlavier = d.wert; break;
+    case 'kabel': h.kabel = d.wert; break;
     case 'lerne': h.lerneKlavier(d.wert); break;
     case 'protokoll':
       protokoll = d.an;

@@ -12,7 +12,7 @@ const jetztSek = () => performance.now() / 1000;
 
 export class Erkennung {
   /**
-   * einst: { empf, nurKlavier, pegelArt, klavierListe }
+   * einst: { empf, nurKlavier, kabel, pegelArt, klavierListe }
    * beiErgebnis({ ev, spitze }): neue Anschläge (Zeiten in performance.now()/1000)
    */
   constructor(ctx, quelle, einst, beiErgebnis) {
@@ -119,6 +119,7 @@ export class Erkennung {
     const h = new Hoerer(this.ctx.sampleRate);
     h.setzeEmpfindlichkeit(this.einst.empf);
     h.nurKlavier = this.einst.nurKlavier;
+    h.kabel = !!this.einst.kabel;
     h.pegelArt = this.einst.pegelArt;
     h.setzeKlavier(this.einst.klavierListe);
     h.protokoll = this._protokoll;
@@ -171,6 +172,14 @@ export class Erkennung {
     this.einst.nurKlavier = wert;
     if (this.lokal) this.lokal.nurKlavier = wert;
     else this.worker?.postMessage({ art: 'nurKlavier', wert });
+  }
+
+  /** Klavier per Kabel: Ein Digitalpiano darf beim Loslassen sofort verstummen. */
+  get kabel() { return !!this.einst.kabel; }
+  set kabel(wert) {
+    this.einst.kabel = wert;
+    if (this.lokal) this.lokal.kabel = wert;
+    else this.worker?.postMessage({ art: 'kabel', wert });
   }
 
   lerneKlavier(wert) {

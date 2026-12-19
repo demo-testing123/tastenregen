@@ -140,6 +140,8 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
         <select id="eingang"><option value="">Standard des Geräts</option></select>
       </label>
       <small id="eingangHinweis">Klavier per Klinkenkabel? Dann hier die USB-Soundkarte bzw. den Line-Eingang wählen. Die Namen erscheinen, sobald das Mikrofon einmal an war.</small>
+      <label class="haken"><input type="checkbox" id="kabel" disabled> Klavier per Kabel an diesem Eingang <small>Ein Digitalpiano verstummt beim Loslassen der Taste sofort – kurz gespielte Töne zählen dann trotzdem. Wird bei USB-Soundkarten und Line-Eingängen von selbst gesetzt.</small></label>
+      <label class="haken"><input type="checkbox" id="mithoeren"> Klavier über den Computer hören <small>Nur mit Kabel: für Klaviere, die bei eingestecktem Kabel stumm sind. Kommt ganz leicht verzögert. Ist die USB-Soundkarte mit dem Kabel zugleich als Ausgabe eingestellt, nimmt Tastenregen die Lautsprecher des Computers.</small></label>
       <div id="midiInfo" class="klein"></div>
       <div id="mikroInfo" class="klein">Mikrofon ist aus. Tippe oben auf 🎤.</div>
       <div class="zeile links">
@@ -153,7 +155,7 @@ L: C3:4 | G2:4 | C3:4 | C3:4</textarea>
       </div>
       <small>Hakt die Erkennung? Aufnahme starten, Dialog schließen und die Stelle spielen (höchstens 60 s). Die Datei enthält den Ton und was Tastenregen erkannt hat – sie bleibt auf dem Gerät, bis du sie speicherst oder teilst.</small>
       <small>Tipps: Handy 0,5–1 m vom Klavier entfernt hinstellen, nicht auf den Deckel legen. Beim Einpegeln 2 Sekunden still sein, dann ein paar Töne aus dem Lied spielen – daran lernt Tastenregen, wie laut dein Klavier ist.</small>
-      <small>Digitalpiano: Am genauesten ist ein USB-Kabel (MIDI, Knopf 🎹 oben) – dann wird das Mikrofon nicht gebraucht. Per Klinke: Kopfhörerausgang des Klaviers in den Mikrofon- oder Line-Eingang, Lautstärke am Klavier etwa auf halb.</small>
+      <small>Digitalpiano: Am genauesten ist ein USB-Kabel (MIDI, Knopf 🎹 oben) – dann wird das Mikrofon nicht gebraucht. Per Klinke: am Klavier die Buchse Phones, Line Out oder AUX OUT (nicht AUX IN – das ist ein Eingang), am Computer der Mikrofon- oder Line-Eingang. Lautstärke am Klavier etwa auf halb. Brummt es, das Netzteil des Laptops abziehen.</small>
     </section>
     <label>Empfindlichkeit Mikrofon
       <span class="zeile"><input type="range" id="empf" min="1" max="10" step="1" value="5"><output id="empfWert">5</output></span>

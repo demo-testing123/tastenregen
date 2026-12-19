@@ -45,6 +45,11 @@ Lied hochladen (MIDI-Datei), Mikrofon an, losspielen. Tastenregen hört zu, erke
   - **MIDI hat Vorrang:** Kommen Töne per MIDI, zählt das Mikrofon solange nicht – sonst käme jeder Ton doppelt an. War MIDI schon einmal erlaubt, verbindet es sich beim Start von selbst. Ein Klavier, das später eingesteckt wird, meldet sich mit Namen.
   - **Anschluss-Check:** Kommt am Eingang nichts an (Kabel im Kopfhörer-Ausgang, 3-poliger Stecker in 4-poliger Headset-Buchse, Klavier zu leise) oder findet sich kein MIDI-Gerät, stehen dort die Gründe. Läuft das Spiel ohne Ton am Eingang, kommt ein Hinweis.
   - Der gelernte Klavierpegel wird je Eingang gemerkt (übers Kabel kommt das Klavier anders laut an als übers Mikrofon).
+  - **Klavier per Kabel** (Klinke vom Klavier – Phones, Line Out oder AUX OUT, nicht AUX IN – in eine USB-Soundkarte oder den Line-Eingang):
+    - Der Knopf heißt dann „🔌 Kabel“. Das Mikrofon des Geräts bleibt aus: Wird das Kabel abgezogen, schaltet Tastenregen ab, statt aufs Mikrofon auszuweichen. Ein über „Standard“ geöffneter Kabel-Eingang wird dafür gemerkt.
+    - **Kabel-Modus** (Haken je Eingang, bei USB-Soundkarten, Line- und AUX-Eingängen von selbst an): Ein Digitalpiano verstummt beim Loslassen sofort. Die Prüfung, ob ein Ton nachklingt, entfällt dann für die Töne, die dran sind. Kurz gespielte Töne zählen also auch.
+    - **Klavier über den Computer hören** (Haken): für Klaviere, die bei eingestecktem Kabel stumm sind. Ist die USB-Soundkarte mit dem Kabel zugleich die Standard-Ausgabe (Windows stellt sie beim Einstecken gern so ein), gehen der Klavierton und die Klänge der App an die Lautsprecher des Computers (Chrome/Edge).
+  - **Eine Oktave daneben?** Spielt man die Töne eine Oktave zu hoch oder zu tief (häufig beim Suchen des mittleren C), sagt Tastenregen nach drei Tönen Bescheid.
 - **Wartemodus:** Die nächste Note bleibt an der Linie stehen und leuchtet auf der Klaviatur, bis sie gespielt wird.
 - **Stand merken:** Je Lied wird gespeichert, wo du warst. Beim Öffnen steht „Weiter bei Takt …“.
 - **Stelle finden:** Spielst du woanders im Lied weiter, erkennt das Spiel nach vier passenden Tönen, wo du bist, und springt dorthin.
